@@ -601,6 +601,38 @@ class Checks(unittest.TestCase):
                    5:SimpleNamespace(room=3,card=3,pos=(123.8125,-1.75,50.3125))})
         self.assertEqual(pilot.reader_axis(state,5,[1.94,0]),0)
 
+    def test_008_collects_the_suit_from_inside_the_open_airlock(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.walk, pilot.find_008_suit = Mock(), Mock()
+        outer = SimpleNamespace(pos=(86.84375,0,90.625),open=True,swing=180)
+        inner = SimpleNamespace(pos=(86.84375,0,88.5625),open=False,swing=0)
+        state = SimpleNamespace(pos=(87.2122,.302,90.90088),roomdoors={0:10,1:11},doors={10:outer,11:inner},
+                                events={'008':(1,0,0)},inv={'key6':2},mask=2,selected='')
+        self.assertFalse(pilot.contain_008(state))
+        pilot.walk.assert_called_with(state,[86.84375,.302,90.90088],False)
+        pilot.find_008_suit.assert_not_called()
+        state.pos = (86.85,.302,90.145)
+        self.assertFalse(pilot.contain_008(state))
+        pilot.find_008_suit.assert_called_once_with(state)
+
+    def test_008_inner_airlock_button_is_used_before_approaching_the_lid(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.button, pilot.manipulate, pilot.walk = Mock(), Mock(), Mock()
+        outer = SimpleNamespace(pos=(0,0,0),open=True,swing=180)
+        inner = SimpleNamespace(pos=(2.0625,0,0),open=False,swing=0)
+        state = SimpleNamespace(pos=(1,.302,.6),roomdoors={0:10,1:11},doors={10:outer,11:inner},
+                                events={'008':(1,0,0)},inv={'hazmatsuit':4},mask=0,hazmat=1)
+        self.assertFalse(pilot.contain_008(state))
+        pilot.button.assert_called_once_with(state,11)
+        pilot.manipulate.assert_not_called()
+        inner.open, inner.swing = True, 180
+        state.pos = (1.95,.302,.02)
+        self.assertFalse(pilot.contain_008(state))
+        pilot.walk.assert_called_with(state,[2.6925,.302,0],False)
+        state.pos = (2.5,.302,.02)
+        self.assertFalse(pilot.contain_008(state))
+        pilot.manipulate.assert_called_once_with(state,'lid','y',1)
+
     def test_008_suit_is_worn_before_lid_and_removed_before_selecting_a_card(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.find_008_suit, pilot.equip, pilot.manipulate = Mock(), Mock(), Mock()
@@ -642,6 +674,25 @@ class Checks(unittest.TestCase):
         door.locked = False
         self.assertTrue(pilot.contain_008(state))
 
+    def test_008_passes_the_locker_partition_before_approaching_a_visible_suit(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.walk, pilot.go = Mock(), Mock(return_value=False)
+        suit = (88.297,.05,89.547)
+        state = SimpleNamespace(items={13:('hazmatsuit',suit)},roomdoors={0:4,1:5},room_id=100,
+                                doors={4:SimpleNamespace(pos=(86.84375,0,90.625)),
+                                       5:SimpleNamespace(pos=(86.84375,0,88.5625))},
+                                pos=(87.055916,.302,90.220116))
+        pilot.find_008_suit(state)
+        pilot.walk.assert_called_with(state,(86.84375,.302,89.175),False)
+        pilot.go.assert_not_called()
+        state.pos=(86.9,.302,89.3)
+        pilot.find_008_suit(state)
+        pilot.go.assert_called_with(state,suit,100,.44,True)
+        # Once rounding the end, walking towards the suit makes depth decrease.
+        state.pos=(87.17,.302,89.36)
+        pilot.find_008_suit(state)
+        self.assertEqual(pilot.go.call_count,2)
+
     def test_008_old_ground_suit_is_located_from_rotated_airlock(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.go, pilot.aim = Mock(return_value=True), Mock()
@@ -649,9 +700,9 @@ class Checks(unittest.TestCase):
         state = SimpleNamespace(items={},roomdoors={0:4,1:5},room_id=100,
                                 doors={4:SimpleNamespace(pos=(1,0,2)),
                                        5:SimpleNamespace(pos=(3.0625,0,2))},
-                                closest_item=123,crouch=True,eye=(0,.5,0))
+                                closest_item=123,crouch=True,eye=(0,.5,0),pos=(2.34,.3,2.8))
         pilot.find_008_suit(state)
-        pilot.go.assert_called_once_with(state,(1+276/256,.05,2+372/256),100,.44)
+        pilot.go.assert_called_once_with(state,(1+276/256,.05,2+372/256),100,.44,True)
         pilot.io.click_target.assert_called_once_with('item', None)
 
     def test_drag_respects_inverted_mouse_for_stock_008(self):

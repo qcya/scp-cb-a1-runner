@@ -625,9 +625,6 @@ class Pilot:
             self.button(s,d_id,force=True)
 
     def find_008_suit(self, s):
-        if any(name == 'hazmatsuit' for name, position in s.items.values()):
-            self.pickup(s, 'hazmatsuit', s.room_id, self.graph.rooms[s.room_id][1])
-            return
         # Older observers list the stock hand target but omit ground suits.
         # Resolve this room's rotation from its two authored airlock doors.
         outer = s.doors.get(s.roomdoors.get(0))
@@ -641,18 +638,62 @@ class Pilot:
             return
         zx = (inner.pos[0] - outer.pos[0]) / length
         zz = (inner.pos[2] - outer.pos[2]) / length
+        dx, dz = s.pos[0]-outer.pos[0], s.pos[2]-outer.pos[2]
+        depth = dx*zx + dz*zz
+        lateral = -dx*zz + dz*zx
+        # The locker partition ends .875 units inward from the outer door.
+        # Pass its end before turning towards the suit. A diagonal from the
+        # doorway intersects the wall even though both points are in the airlock.
+        if not self.remember.get('008_suit_corner') and depth < 1.31 and lateral < .8:
+            corner = (outer.pos[0]+1.45*zx, s.pos[1], outer.pos[2]+1.45*zz)
+            self.walk(s,corner,False)
+            return
+        self.remember['008_suit_corner'] = True
         # Outer door (296,-672) and suit (-76,-396), in room mesh units.
         suit = (outer.pos[0] + (-372*zz + 276*zx)/256,
                 outer.pos[1] + .05, outer.pos[2] + (372*zx + 276*zz)/256)
-        if not self.go(s, suit, s.room_id, .44):
+        suit_ids = [i for i,(name,pos) in s.items.items() if name == 'hazmatsuit']
+        if suit_ids:
+            _, suit = s.items[suit_ids[0]]
+        if not self.go(s, suit, s.room_id, .44, True):
             return
         self.aim(s, suit)
-        if s.closest_item and s.closest_item not in s.items:
+        if s.closest_item and (s.closest_item in suit_ids or (not suit_ids and s.closest_item not in s.items)):
             if time.monotonic() - self.last_click > .3:
                 self.last_click = time.monotonic()
                 self.io.click_target('item', self.game)
         elif not s.crouch and s.eye[1] - suit[1] > .8:
             self.io.tap('crouch')
+
+    def cross_008_airlock(self, s, slot):
+        outer = s.doors.get(s.roomdoors.get(0))
+        inner = s.doors.get(s.roomdoors.get(1))
+        if not outer or not inner:
+            return False
+        axis = 0 if abs(inner.pos[0]-outer.pos[0]) > abs(inner.pos[2]-outer.pos[2]) else 2
+        along = 2-axis
+        sign = math.copysign(1,inner.pos[axis]-outer.pos[axis])
+        door_id = s.roomdoors[slot]
+        door = s.doors[door_id]
+        progress = sign*(s.pos[axis]-door.pos[axis])
+        if progress >= .32:
+            return False
+        if not door.open:
+            self.button(s,door_id)
+            return True
+        if door.swing < 70:
+            self.stop()
+            return True
+        if progress <= -1.6 or abs(s.pos[along]-door.pos[along])>1.0:
+            # The suit is behind the outer wall. Line up on the approach
+            # side before turning through its open sliding panel.
+            approach = list(door.pos)
+            approach[1] = s.pos[1]
+            approach[axis] = door.pos[axis] - sign*.65
+            self.walk(s,approach,False)
+            return True
+        self.remember['crossing_doorway'] = (door_id,axis,sign)
+        return self.cross_open_door(s)
 
     def contain_008(self, s):
         suit = 'hazmatsuit'
@@ -676,7 +717,8 @@ class Pilot:
             return True
         if suit not in s.inv:
             self.detail = 'collecting the hazmat suit at the 008 airlock'
-            self.find_008_suit(s)
+            if not self.cross_008_airlock(s,0):
+                self.find_008_suit(s)
             return False
         # Picking up a suit selects it and starts the actual donning animation.
         # The stock game clears the previous mask only when dressing completes.
@@ -688,7 +730,8 @@ class Pilot:
             self.equip(s, suit)
             return False
         self.detail = 'closing the 008 container in the hazmat suit'
-        self.manipulate(s, 'lid', 'y', 1)
+        if not self.cross_008_airlock(s,1):
+            self.manipulate(s, 'lid', 'y', 1)
         return False
 
     def basement(self,s,room,anchor):
