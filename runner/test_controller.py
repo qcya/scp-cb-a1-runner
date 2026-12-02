@@ -192,6 +192,19 @@ class Checks(unittest.TestCase):
         d.open = True
         self.assertFalse(p.wait_for_start_scene(s))
 
+    def test_card_door_on_actual_surveillance_shortcut_stays_in_route_until_open(self):
+        graph = Graph([['graph','1','TEST'],['room','3','room2sl','32','0','120'],
+            ['way','1','3','0','32','.25','117.5','2','3'],
+            ['way','2','3','21','33.875','.18','117.5','1','3'],
+            ['way','3','3','0','36','1.375','117.5','1','2'], ['end','1']])
+        goal = (36,1.375,117.5)
+        for open_door, expected in ((False,[1,2,3]),(True,[1,3])):
+            state = fixture(open_door, 'key6')
+            state.pos = (32,.302,117.5)
+            self.assertEqual(graph.path(state,goal,3,set()),expected)
+        self.assertFalse(graph.crosses_door((32,.25,117.5),goal,(33.875,2,117.5)))
+        self.assertFalse(graph.crosses_door((32,.25,117.5),goal,(33.875,.18,118.5)))
+
     def test_lock(self):
         g=Graph([['graph','1','TEST'],['room','3','start','0','0','0'],
                  ['room','4','exit','2','0','0'],['way','1','3','0','0','0','0','2'],

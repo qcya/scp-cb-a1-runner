@@ -2,6 +2,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from heapq import heappop, heappush
+from itertools import combinations
 from math import dist, hypot
 from pathlib import Path
 
@@ -50,6 +51,35 @@ class Graph:
             elif row[0] == 'way':
                 self.ways[int(row[1])] = Way(int(row[2]), int(row[3]), xyz(row, 4), list(map(int,row[7:])))
 
+        self.reader_crossings = {}
+        for door_node, door in self.ways.items():
+            if not door.door:
+                continue
+            for left, right in combinations(door.neighbors, 2):
+                if left not in self.ways or right not in self.ways:
+                    continue
+                a, b = self.ways[left], self.ways[right]
+                if right not in a.neighbors and left not in b.neighbors:
+                    continue
+                # Some NPC links run straight across the closed door, beside a
+                # second available link through its own interaction waypoint.
+                if self.crosses_door(a.pos, b.pos, door.pos):
+                    if right in a.neighbors and door_node in a.neighbors:
+                        self.reader_crossings[left, right] = door.door
+                    if left in b.neighbors and door_node in b.neighbors:
+                        self.reader_crossings[right, left] = door.door
+
+    @staticmethod
+    def crosses_door(start, end, door):
+        dx, dy, dz = (b-a for a, b in zip(start, end))
+        length_squared = dx*dx + dz*dz
+        if length_squared < .09:
+            return False
+        along = ((door[0]-start[0])*dx + (door[2]-start[2])*dz) / length_squared
+        if not .06 < along < .94 or abs(start[1]+along*dy-door[1]) >= .85:
+            return False
+        return hypot(start[0]+along*dx-door[0], start[2]+along*dz-door[2]) < .38
+
     def room(self, stage):
         matching = [r for r, (label, _) in self.rooms.items() if label.casefold() == stage['room'].casefold()]
         if not matching:
@@ -92,6 +122,10 @@ class Graph:
                     found,total = i,expense
             for j in w.neighbors:
                 if j not in self.ways or j in blocked:
+                    continue
+                crossing = state.doors.get(self.reader_crossings.get((i,j)))
+                if (crossing and crossing.card > 0 and not crossing.open
+                        and not crossing.locked and state.can_use(crossing)):
                     continue
                 dw = self.ways[j]
                 if allowed_rooms is not None and dw.room not in allowed_rooms:
