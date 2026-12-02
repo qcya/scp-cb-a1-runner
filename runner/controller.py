@@ -255,8 +255,13 @@ class Pilot:
             if s.blink<0:
                 return False
             if time.monotonic()-self.last_click>.38:
+                clicked = self.io.click_target('button',self.game)
+                if clicked and getattr(self.io, 'frame_reader', None):
+                    # Stock door logic consumes MouseUp after drawing its hand.
+                    # Let it observe the released clutch before accepting a
+                    # second click scheduled from the previous closed state.
+                    self.io.frames(2)
                 self.last_click=time.monotonic()
-                self.io.click_target('button',self.game)
             return False
         if flat(s.pos,stand) > (.16 if face is not None else .32) or abs(p[1]-s.eye[1])>.80:
             self.walk(s,stand,False)

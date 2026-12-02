@@ -156,6 +156,29 @@ class Checks(unittest.TestCase):
         pilot.io.tap.assert_called_once_with('blink')
         self.assertTrue(pilot.remember['testroom_blink'])
 
+    def test_button_cooldown_starts_after_a_slow_physical_click(self):
+        # Native seq5137 and 5142 both observed the same closed door. The
+        # first physical click took .484s, the next sample arrived .037s later.
+        for slow in (False, True):
+            with self.subTest(slow=slow):
+                io = Mock(frame_timeout=20 if slow else 0, frame_reader=Mock() if slow else None)
+                io.click_target.return_value = True
+                pilot = Pilot(io,None,None,None)
+                pilot.aim = Mock()
+                s = SimpleNamespace(pos=(38.07,.302,125.53),eye=(38.07,.90,125.53),
+                                    room='room2testroom2',blink=400, closest_door=7,
+                                    closest_button=4,doors={7: SimpleNamespace(open=False,card=0,pos=(38.5,0,126))},
+                                    buttons={7:{4:(38.4,.7,125.4)}})
+                with mockpatch('controller.time.monotonic',side_effect=[1605.488,1605.972,1606.009]):
+                    pilot.button(s,7)
+                    pilot.button(s,7)
+                io.click_target.assert_called_once_with('button',None)
+                if slow:
+                    io.frames.assert_called_once_with(2)
+                else:
+                    io.frames.assert_not_called()
+                self.assertEqual(pilot.last_click,1605.972)
+
     def test_door_uses_button_on_players_side_of_the_panel(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.walk = Mock()
