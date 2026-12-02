@@ -232,6 +232,23 @@ class Checks(unittest.TestCase):
         self.assertTrue(pilot.watch_corridor(state,2))
         pilot.walk.assert_called_with(state,[40,.302,92.28],False)
 
+    def test_cross_open_checkpoint_jamb_before_turning_into_008(self):
+        # Seq19097: the waypoint inside 008 is behind the wall to the west.
+        graph=SimpleNamespace(rooms={1:('checkpoint1',(88,0,96)),2:('008',(88,0,88))})
+        pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk=Mock()
+        door=SimpleNamespace(pos=(88,0,92),open=True,swing=180)
+        state=SimpleNamespace(room_id=1,pos=(87.21349,.302,92.276),doors={7:door},npcs=[])
+        self.assertTrue(pilot.watch_corridor(state,2))
+        pilot.walk.assert_called_with(state,[88,.302,92.276],False)
+        state.room_id=2
+        state.pos=(87.99,.302,91.98)
+        self.assertTrue(pilot.cross_open_door(state))
+        pilot.walk.assert_called_with(state,[88,.302,91.37],False)
+        state.pos=(87.99,.302,91.65)
+        self.assertFalse(pilot.cross_open_door(state))
+        self.assertNotIn('crossing_doorway',pilot.remember)
+
     def test_blink_before_opening_the_testroom_reader(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         door = SimpleNamespace(pos=(37.5, 0, 127.0625), card=1, open=False)

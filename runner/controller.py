@@ -142,18 +142,16 @@ class Pilot:
     def watch_corridor(self, s, next_room):
         npc = next(((pos,visible) for kind,pos,state,idle,visible in s.npcs
                     if kind==1 and not idle and abs(pos[1]-s.pos[1])<2.4), None)
-        if npc is None:
-            return False
-        statue, visible = npc
         origin = self.graph.rooms[s.room_id][1]
         destination = self.graph.rooms[next_room][1]
         axis = 0 if abs(origin[0]-destination[0]) > abs(origin[2]-destination[2]) else 2
         along = 2-axis
         sign = math.copysign(1,destination[axis]-origin[axis])
         midpoint = tuple((v+w)/2 for v,w in zip(origin,destination))
-        door = next((d for d in s.doors.values() if flat(midpoint,d.pos)<.12
-                     and abs(d.pos[1]-s.pos[1])<.85), None)
-        if visible and math.dist(s.pos,statue)<10:
+        door_id = next((i for i,d in s.doors.items() if flat(midpoint,d.pos)<.12
+                        and abs(d.pos[1]-s.pos[1])<.85), None)
+        door = s.doors.get(door_id)
+        if npc and npc[1] and math.dist(s.pos,npc[0])<10:
             self.remember['testroom_exit_watch'] = True
         if not door or not door.open:
             return False
@@ -162,19 +160,35 @@ class Pilot:
             return False
         # At the native room2scps threshold the jamb occluded the camera ray
         # even though the awake statue was within two metres beyond the door.
-        if sign*(statue[axis]-door.pos[axis])>0 and flat(door.pos,statue)<3.0:
+        if npc and sign*(npc[0][axis]-door.pos[axis])>0 and flat(door.pos,npc[0])<3.0:
             self.remember['testroom_exit_watch'] = True
-        if door.swing<70 or self.testroom_statue(s) is None:
+        watching = self.remember.get('testroom_exit_watch') and self.testroom_statue(s) is not None
+        if door.swing<70 or (not watching and progress<-.45):
             return False
-        # Eight-way movement while looking backwards can run along the jamb.
-        # Align entirely along the doorway first, then cross its plane.
-        target = list(door.pos)
-        target[1] = s.pos[1]
-        align = progress < .1 and abs(s.pos[along]-door.pos[along])>.07
-        target[axis] = s.pos[axis] if align else door.pos[axis]+sign*.63
-        self.detail = 'centering on the open doorway while watching 173'
-        self.walk(s,target,False)
-        return True
+        self.remember['crossing_doorway'] = (door_id,axis,sign)
+        return self.cross_open_door(s)
+
+    def cross_open_door(self, s):
+        crossing = self.remember.get('crossing_doorway')
+        if crossing is None:
+            return False
+        door_id,axis,sign = crossing
+        door = s.doors.get(door_id)
+        along = 2-axis
+        if door and door.open and door.swing>=70:
+            progress = sign*(s.pos[axis]-door.pos[axis])
+            if -1.65 < progress < .32 and abs(s.pos[along]-door.pos[along]) <= 1.05:
+                # Continue across the panel even after the stock room ID changes,
+                # before turning towards a waypoint behind its adjacent wall.
+                target = list(door.pos)
+                target[1] = s.pos[1]
+                align = progress < .1 and abs(s.pos[along]-door.pos[along])>.07
+                target[axis] = s.pos[axis] if align else door.pos[axis]+sign*.63
+                self.detail = 'centering on the open doorway'
+                self.walk(s,target,False)
+                return True
+        self.remember.pop('crossing_doorway')
+        return False
 
     def close_testroom_exit(self, s, stage):
         if not self.remember.get('testroom_exit_watch') or s.room == 'room2testroom2':
@@ -849,7 +863,7 @@ class Pilot:
 
     def step(self,s,stage):
         goal=stage['goal']
-        if self.close_testroom_exit(s,stage):
+        if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
             return False
         if s.room == 'start' and self.wait_for_start_scene(s):
             return False
