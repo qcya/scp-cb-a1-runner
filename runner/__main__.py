@@ -78,6 +78,7 @@ def main():
     parser.add_argument('--work', type=Path, help='本地运行目录，默认位于用户的 LocalAppData')
     parser.add_argument('--compare-173',nargs=2,type=Path,metavar=('第一次实录','第二次实录'),help='逐逻辑帧对比两次出场、玩家视角和眨眼')
     parser.add_argument('--first-ticks',type=int,help='配合 --compare-173，仅对比从开局开始的指定帧数')
+    parser.add_argument('--early-106', action='store_true', help='实验路线：从原生 106 陷坑经口袋隧道解锁轻收容区，再封 008')
     parser.add_argument('--slow-input', action='store_true', help='等待实机采样输入，用于极低帧率诊断')
     args = parser.parse_args()
     if args.first_ticks is not None and (not args.compare_173 or args.first_ticks < 1):
@@ -100,7 +101,7 @@ def main():
         return subprocess.call([sys.executable, str(sources/'__main__.py'), *sys.argv[1:]])
     if args.export: raise ValueError('当前已经是导出的源码目录')
     if args.self_test:
-        return subprocess.call([sys.executable, '-m','unittest','-v','test_controller','test_one_life','test_evidence','test_tape'],cwd=BUNDLE)
+        return subprocess.call([sys.executable, '-m','unittest','-v','test_controller','test_one_life','test_evidence','test_tape','test_early_106'],cwd=BUNDLE)
     if args.compare_173:
         from fixed_take import compare
         report=compare(*args.compare_173,first_ticks=args.first_ticks);print(json.dumps(report,ensure_ascii=False,indent=2));return 0 if report['equal'] else 1
@@ -146,7 +147,7 @@ def main():
                     archive_path.replace(tool)
                 finally: archive_path.unlink(missing_ok=True)
             steam_build.build(inputs,tool,output)
-    return run_steam(game,work/'run',output,args.slow_input)
+    return run_steam(game,work/'run',output,args.slow_input,args.early_106)
 
 
 if __name__ == '__main__':

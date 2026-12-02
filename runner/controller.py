@@ -178,6 +178,24 @@ class Pilot:
         self.remember['crossing_doorway'] = (door_id,axis,sign)
         return self.cross_open_door(s)
 
+    def walk_pocket_exit(self, s):
+        if s.room != 'pocketdimension':
+            return False
+        # Each central hallway is radial. In the Steam Perfect RNG mode,
+        # reaching radius 1700/256 triggers the stock exit to the first tunnel.
+        self.route.clear()
+        self.route_key = None
+        self.last_path_at = 0
+        self.stationary_at = None
+        self.blocked.clear()
+        self.remember.pop('crossing_doorway',None)
+        self.remember.pop('centered_doorway',None)
+        self.remember.pop('door_card',None)
+        origin = self.graph.rooms[s.room_id][1]
+        self.detail = 'walking out through a pocket-dimension hallway'
+        self.walk(s,(origin[0],s.pos[1],origin[2]+8))
+        return True
+
     def cross_966_reader(self, s, next_room):
         origin = self.graph.rooms[s.room_id][1]
         destination = self.graph.rooms[next_room][1]
@@ -1019,8 +1037,58 @@ class Pilot:
             return True
         return False
 
+    def early_106(self, s, stage):
+        """Return None while the ordinary route is approaching the native sinkhole."""
+        room = self.graph.room(stage)
+        sink = s.room_events.get((room, '106sinkhole'))
+        surveillance = s.events.get('room2sl')
+        if '106sinkhole' not in s.capabilities or sink is None or surveillance is None:
+            raise ValueError('提前走 106 缺少本局陷坑或监控室的原生事件')
+        def mark(event, **fields):
+            self.remember[event] = True
+            if self.write:
+                self.write(event, sequence=s.sequence, room=s.room, **fields)
+
+        if not self.remember.get('early_106_locked'):
+            if surveillance[2] != 1:
+                raise ValueError('抵达陷坑前未确认轻收容区仍处于封锁')
+            mark('early_106_locked', state3=surveillance[2])
+        if s.room == 'pocketdimension':
+            if not self.remember.get('early_106_sinking'):
+                raise ValueError('进入口袋前没有观察到指定陷坑的下沉过程')
+            if not self.remember.get('early_106_pocket'):
+                mark('early_106_pocket')
+            self.walk_pocket_exit(s)
+            return False
+        if self.remember.get('early_106_pocket'):
+            if s.room_id != self.graph.room(stage['exit']) or surveillance[2] != 0:
+                raise ValueError('口袋出口与本局原生隧道不符，或轻收容区尚未解锁')
+            self.stop()
+            mark('early_106_exit', state3=surveillance[2], xyz=s.pos)
+            return True
+        if surveillance[2] != 1:
+            raise ValueError('陷坑进入口袋前轻收容区已解锁')
+        if s.room_id != room:
+            return None
+        center = self.graph.rooms[room][1]
+        if flat(s.pos, center) < .5 and sink[1] > 0:
+            self.detail = 'waiting for the active SCP-106 sinkhole to finish'
+            if sink[1] >= 1.5 and not self.remember.get('early_106_sinking'):
+                mark('early_106_sinking', state2=sink[1], xyz=s.pos)
+            self.stop()
+        else:
+            self.detail = 'walking to the native SCP-106 sinkhole'
+            self.walk(s, center)
+        return False
+
     def step(self,s,stage):
         goal=stage['goal']
+        if goal == 'early_106':
+            result = self.early_106(s,stage)
+            if result is not None:
+                return result
+        if self.walk_pocket_exit(s):
+            return False
         if self.continue_door_card(s):
             return False
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):

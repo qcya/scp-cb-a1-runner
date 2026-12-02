@@ -444,6 +444,25 @@ class Checks(unittest.TestCase):
         self.assertTrue(pilot.cross_966_reader(state,3))
         self.assertEqual(pilot.remember['crossing_doorway'],(8,2,1))
 
+    def test_pocket_exit_walks_the_radial_corridor_and_replans_from_the_native_tunnel(self):
+        graph=SimpleNamespace(rooms={9:('pocketdimension',(136,0,136)),8:('tunnel',(72,0,88))})
+        pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk=Mock()
+        pocket=SimpleNamespace(room_id=9,room='pocketdimension',pos=(136,.8,136))
+        pilot.route.extend([3,4])
+        pilot.blocked[3]=200
+        pilot.route_key=(3,88)
+        pilot.stationary_at=(85,.3,67)
+        self.assertTrue(pilot.walk_pocket_exit(pocket))
+        pilot.walk.assert_called_once_with(pocket,(136,.8,144))
+        self.assertEqual(list(pilot.route),[])
+        self.assertFalse(pilot.blocked)
+        self.assertIsNone(pilot.route_key)
+        self.assertIsNone(pilot.stationary_at)
+        tunnel=SimpleNamespace(room_id=8,room='tunnel',pos=(72,.4,88))
+        self.assertFalse(pilot.walk_pocket_exit(tunnel))
+        pilot.walk.assert_called_once()
+
     def test_966_uses_normal_sprint_for_a_nearby_pursuing_106(self):
         pilot=Pilot(Mock(frame_timeout=0),None,None,None)
         pilot.aim=Mock(return_value=(0,0))

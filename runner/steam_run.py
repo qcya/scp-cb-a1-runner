@@ -39,13 +39,13 @@ def prepare_steam(source, work, binary, width=1280, height=720):
     return target
 
 
-def run_steam(game,work,binary,slow):
+def run_steam(game,work,binary,slow,early_106=False):
     import hashlib,json,msvcrt
     work.mkdir(parents=True,exist_ok=True)
     route=Path(__file__).parent/'seeds'/'sprint-route.json'
     seed=json.loads(route.read_text(encoding='utf8'))['seed']
     code_hash=hashlib.sha256(binary.read_bytes()).hexdigest()
-    reference=work/'references'/code_hash
+    reference=work/'references'/(code_hash+'-early-106' if early_106 else code_hash)
     def new_attempt():
         tag=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         return work/'attempts'/tag
@@ -56,7 +56,7 @@ def run_steam(game,work,binary,slow):
             return run_replay(target,seed,reference,new_attempt(),slow)
         (target/'CB-reference.bin').unlink(missing_ok=True)
         first=new_attempt()
-        status,elapsed,proc=try_run(target,route,seed,first,startup_timeout(slow),slow)
+        status,elapsed,proc=try_run(target,route,seed,first,startup_timeout(slow),slow,early_106)
         if status:return status
         if proc.poll() is None:proc.terminate();proc.wait(timeout=15)
         second=new_attempt(); status=run_replay(target,seed,first,second,slow)

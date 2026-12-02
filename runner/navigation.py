@@ -163,13 +163,16 @@ class State:
         self.buttons,self.events = defaultdict(dict),{}
         self.visible,self.npcs,self.item_los,self.room_events = set(),[],set(),{}
         self.display,self.input_keys,self.contacts = None,None,[]
+        self.capabilities = set()
         self.one_life_invalid = None
         self.inv_count = 0
         self.last_hit_age_ms = None
         self.hazmat = None
         for u in records[1:-1]:
             kind = u[0]
-            if kind=='one_life_invalid':
+            if kind=='capability':
+                self.capabilities.add(u[1])
+            elif kind=='one_life_invalid':
                 self.one_life_invalid = u[1]
             elif kind=='player':
                 self.pos,self.yaw,self.pitch,self.room_id,self.room,self.eye = xyz(u,1),float(u[4]),float(u[5]),int(u[6]),u[7],xyz(u,8)

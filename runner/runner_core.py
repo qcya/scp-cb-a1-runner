@@ -70,10 +70,10 @@ def confirmed_opening(game, seed, token):
     return {'distance': distance, 'height_gap': height}
 
 
-def try_run(game,route,seed,attempt,timeout,slow):
+def try_run(game,route,seed,attempt,timeout,slow,early_106=False):
     from controller import run
-    from navigation import rows,Graph
-    from live_plan import plan_for_map
+    from navigation import rows,Graph,State
+    from live_plan import plan_for_map, plan_early_106
     attempt.mkdir(parents=True);clean(game)
     token=prepare(game,seed)
     proc=subprocess.Popen([str(game/'SCP-A1.exe')],cwd=game)
@@ -83,11 +83,19 @@ def try_run(game,route,seed,attempt,timeout,slow):
         deadline=time.monotonic()+timeout
         while True:
             native_map=rows(game/'CB-map.tsv','graph')
-            if native_map:break
-            if proc.poll() is not None or time.monotonic()>=deadline:raise RuntimeError('实机未给出完整房间图')
+            if native_map:
+                if not early_106:
+                    break
+                sample=rows(game/'CB-telemetry.tsv','sample')
+                if sample and sample[0][2]==native_map[0][2] and sample[0][3]==native_map[0][1]:
+                    break
+            if proc.poll() is not None or time.monotonic()>=deadline:raise RuntimeError('实机未给出本次规划所需的完整地图和观测')
             time.sleep(.05)
         confirmed_settings(game,seed,token)
-        resolved=plan_for_map(Graph(native_map),json.loads(route.read_text('utf8')))
+        graph=Graph(native_map)
+        resolved=plan_for_map(graph,json.loads(route.read_text('utf8')))
+        if early_106:
+            resolved=plan_early_106(graph,resolved,State(sample))
         route=attempt/'resolved-route.json';route.write_text(json.dumps(resolved,indent=2),encoding='utf8')
         log=attempt/'input.jsonl'
         status=run(argparse.Namespace(game=game,route=route,log=log,stage_timeout=7200 if slow else 210,stale=30,pid=proc.pid,slow_input=slow))
@@ -103,6 +111,12 @@ def try_run(game,route,seed,attempt,timeout,slow):
             raise ValueError('缺少本局 914 强化面具或 Omni 卡实物记录')
         if events[-1].get('outcome')!='A1' or not events[-1].get('verified'):raise ValueError('缺少实时控制器的 A1 记录')
         receipt={'seed':real_seed,'scene_seed':173,'perfect_rng':True,'ending':'A1','one_life':True,'loaded_saves':0,'wall_ms':elapsed,'under_8_min':elapsed<480000,'checkpoints':goals,'native_ticks':int(audit[2]),'native_queries':int(audit[4]),'run_token':token}
+        if early_106:
+            expected=['early_106_locked','early_106_sinking','early_106_pocket','early_106_exit']
+            transitions=[e for e in events if e.get('kind') in expected]
+            if [e['kind'] for e in transitions] != expected:
+                raise ValueError('缺少本局陷坑、口袋维度和隧道解锁的连续实录')
+            receipt.update(strategy='early_106', sinkhole_events=transitions)
         receipt['opening_guard_exit']=confirmed_opening(game,seed,token)
         receipt['ci_audio']=verify_audio(game/'CB-gate-audio.tsv',seed,token)
         shutil.copy2(game/'CB-take.bin',attempt/'CB-take.bin')
