@@ -365,7 +365,11 @@ class Checks(unittest.TestCase):
             pilot = Pilot(io, None, None, None)
             pilot.aim = Mock(return_value=(0, 0))
             at = (1, .8, 1)
-            state = SimpleNamespace(eye=at,invert=invert,targets={'lid':(at,0,0,True,1)})
+            # The pivot is behind solid container geometry. The stock game
+            # still accepts a drag within one unit, using the camera frustum.
+            state = SimpleNamespace(pos=(1,.3,.35),eye=at,invert=invert,
+                                    targets={'lid':(at,0,0,False,1)})
+            pilot.target = Mock(side_effect=AssertionError('walked into 008 container'))
             with mockpatch('controller.time.sleep'):
                 pilot.manipulate(state, 'lid', 'y', 1)
             io.look.assert_called_once_with(0, movement, .20)

@@ -352,9 +352,17 @@ class Pilot:
             self.stop()
             return
         p=t[0]
-        reach=.85 if label in ('key','dial') else .57
-        if (not t[3] or math.dist(s.eye,p)>reach) and not self.target(s,label,.23):
-            return
+        if label == 'lid':
+            # The target is a pivot inside the physical container. The game's
+            # lid handler tests collider distance and camera frustum, not a
+            # clear ray to this pivot or contact with its center.
+            if math.dist(s.pos, p) >= .95:
+                self.target(s, label, .55)
+                return
+        else:
+            reach = .85 if label in ('key', 'dial') else .57
+            if (not t[3] or math.dist(s.eye,p)>reach) and not self.target(s,label,.23):
+                return
         self.stop()
         yaw,pitch=self.aim(s,p)
         physical_direction = -direction if axis == 'y' and s.invert else direction

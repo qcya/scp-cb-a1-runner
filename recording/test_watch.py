@@ -47,9 +47,10 @@ class RecordingReceipts(unittest.TestCase):
 
     def test_pinned_recorder_rejects_changed_download(self):
         import io
-        with patch('record_media.urllib.request.urlopen', return_value=io.BytesIO(b'not the recorder')):
-            with self.assertRaisesRegex(ValueError, 'pinned'):
-                wcap_for(self.game)
+        with patch('record_media.__file__', str(self.game / 'module.py')):
+            with patch('record_media.urllib.request.urlopen', return_value=io.BytesIO(b'not the recorder')):
+                with self.assertRaisesRegex(ValueError, 'pinned'):
+                    wcap_for(self.game)
         self.assertFalse((self.game / 'wcap-x64.exe').exists())
 
 
