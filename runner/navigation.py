@@ -164,6 +164,7 @@ class State:
         self.visible,self.npcs,self.item_los,self.room_events = set(),[],set(),{}
         self.display,self.input_keys,self.contacts = None,None,[]
         self.one_life_invalid = None
+        self.inv_count = 0
         self.last_hit_age_ms = None
         self.hazmat = None
         for u in records[1:-1]:
@@ -191,6 +192,7 @@ class State:
                 self.contacts.append((int(u[1]),xyz(u,2),xyz(u,5)))
             elif kind=='inv':
                 self.inv[u[2]] = int(u[1])
+                self.inv_count += 1
             elif kind=='door':
                 self.doors[int(u[1])] = Door(xyz(u,2),bool(int(u[5])),float(u[6]),bool(int(u[7])),int(u[8]),int(u[9]),int(u[10]),bool(int(u[11])))
             elif kind=='button':

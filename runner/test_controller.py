@@ -323,6 +323,49 @@ class Checks(unittest.TestCase):
         pilot.aim.assert_called_once_with(s,card)
         pilot.io.click_target.assert_called_once_with('item',None)
 
+    def test_914_second_omni_blocking_the_supermask(self):
+        # Native sample 5733. One Omni is in slot 2 and a second is closer
+        # than the mask at the output booth, even while looking at the mask.
+        data=[
+            ['sample','5733','QC000101010111H','1'],
+            ['player','14.03348','.302','130.96857','116.22731','50.94051','1','914','14.034832','.8860178','130.96582'],
+            ['closest','931614728','0','0'],['inv','0','paper'],['inv','2','key6'],
+            ['item','931609608','supergasmask','13.422899','.042249996','130.66557','1'],
+            ['item','931614728','key6','13.667535','.042249996','130.94551','1'],
+            ['target','input','13.5','.5','125.21875','0','0','0','1'],
+            ['target','output','13.5','.5','130.84375','0','0','1','2'],
+            ['end','5733']]
+        pilot=Pilot(Mock(frame_timeout=0,frame_reader=None),None,None,None)
+        pilot.aim=Mock()
+        pilot.phase='collect'
+        s=State(data)
+        pilot.pickup(s,'supergasmask',1,s.targets['output'][0],('key6','supergasmask'))
+        pilot.io.click_target.assert_not_called()
+        for _ in range(2):pilot.refine(s,omni=True)
+        pilot.io.click_target.assert_called_once_with('item',None)
+        # The next native sample now points at the mask. A duplicate card
+        # occupies another slot even though both cards share a template name.
+        data[2]=['closest','931609608','0','0']
+        data.remove(data[6])
+        data.insert(-1,['inv','3','key6'])
+        s=State(data);self.assertEqual(s.inv_count,3)
+        pilot.last_click=0
+        for _ in range(2):pilot.refine(s,omni=True)
+        self.assertEqual(pilot.io.click_target.call_count,2)
+
+    def test_914_preserves_last_slot_and_ignores_targets_outside_its_booth(self):
+        pilot=Pilot(Mock(frame_timeout=0,frame_reader=None),None,None,None)
+        pilot.aim=Mock()
+        center=(13.5,.5,130.84375)
+        mask=(13.422899,.04225,130.66557)
+        def attempt(count,card):
+            state=SimpleNamespace(room='914',inv={'key6':2},inv_count=count,items={41:('supergasmask',mask),42:('key6',card)},
+                                  closest_item=42,item_los={41},eye=(14.034832,.8860178,130.96582),npcs=[])
+            for _ in range(2):pilot.pickup(state,'supergasmask',1,center,('key6','supergasmask'),collecting_output=True)
+        attempt(9,(13.667535,.04225,130.94551))
+        attempt(2,(14.5,.04225,130.94551))
+        pilot.io.click_target.assert_not_called()
+
     def test_take_an_available_item_without_turning_off_a_visible_173(self):
         pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
         pilot.aim = Mock()

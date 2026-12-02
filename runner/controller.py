@@ -502,7 +502,7 @@ class Pilot:
             return False
         return self.go(s,v[0],s.room_id,threshold,v[3])
 
-    def pickup(self,s,name,room,anchor,also_needed=()):
+    def pickup(self,s,name,room,anchor,also_needed=(),collecting_output=False):
         if name in s.inv:
             return True
         options=[(i,p) for i,(n,p) in s.items.items() if n==name]
@@ -512,8 +512,13 @@ class Pilot:
             return False
         i,p=min(options,key=lambda v:metric(v[1],anchor))
         self.detail='picking up '+name
-        nearest_type=s.items.get(s.closest_item,('',None))[0]
-        if s.closest_item==i or (nearest_type in also_needed and nearest_type not in s.inv):
+        nearest_type,nearest_pos=s.items.get(s.closest_item,('',None))
+        # Two cards can both become Omni. If the spare physically blocks
+        # the mask, take it first while reserving one slot for the mask.
+        output_spare=(collecting_output and s.room=='914' and nearest_type in also_needed
+                      and nearest_type in s.inv and s.inv_count<9
+                      and flat(nearest_pos,anchor)<.75 and flat(p,anchor)<.75)
+        if s.closest_item==i or output_spare or (nearest_type in also_needed and nearest_type not in s.inv):
             self.stop()
             if self.remember.get('framed_pickup') != s.closest_item and not self.statue_in_sight(s) and self.testroom_statue(s) is None:
                 # Frame the item for the viewer. On the next native sample,
@@ -666,7 +671,7 @@ class Pilot:
                 raise RefinementMiss('Both cards became Mastercards on Very Fine')
         for name in (wanted, 'supergasmask'):
             if name not in s.inv:
-                self.pickup(s, name, s.room_id, output_pos, (wanted, 'supergasmask'))
+                self.pickup(s, name, s.room_id, output_pos, (wanted, 'supergasmask'), True)
                 return False
         return False
 
