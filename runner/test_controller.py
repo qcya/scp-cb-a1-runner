@@ -305,6 +305,44 @@ class Checks(unittest.TestCase):
         pilot.button.assert_not_called()
         pilot.go.assert_called_once_with(state, door.pos, 5, .8)
 
+    def test_surveillance_stair_doors_override_native_waypoint_links_on_both_floors(self):
+        graph = Mock()
+        graph.room.return_value = 100
+        graph.rooms = {100:('room2sl',(32,0,120))}
+        pilot = Pilot(Mock(frame_timeout=0), None, graph, None)
+        pilot.button, pilot.manipulate = Mock(), Mock()
+        lower = SimpleNamespace(open=False, locked=False, pos=(33.875,0,117.5))
+        upper = SimpleNamespace(open=False, locked=False, pos=(34.125,1.875,121))
+        state = SimpleNamespace(room='room2sl',room_id=100,pos=(33.663,.302,117.506),
+                                roomdoors={0:5,1:6},doors={5:lower,6:upper},
+                                targets={'lockdown':((31.809,2.691,123.562),80)},
+                                events={'room2sl':(1,-350,1)})
+        self.assertFalse(pilot.step(state,{'goal':'release_lcz'}))
+        pilot.button.assert_called_with(state,5)
+        lower.open = True
+        state.pos = (34.73,2.11,121)
+        self.assertFalse(pilot.step(state,{'goal':'release_lcz'}))
+        pilot.button.assert_called_with(state,6)
+        upper.open = True
+        self.assertFalse(pilot.step(state,{'goal':'release_lcz'}))
+        pilot.manipulate.assert_called_once_with(state,'lockdown','y',-1)
+
+    def test_surveillance_moved_reader_uses_actual_side_of_closed_lower_door(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.walk = Mock()
+        pilot.equip = Mock(return_value=True)
+        door = SimpleNamespace(open=False,pos=(33.875,0,117.5),card=3)
+        state = SimpleNamespace(room='room2sl',pos=(33.67,.302,117.82),eye=(33.67,.88,117.82),
+                                roomdoors={0:5,1:6},doors={5:door},tool=lambda _: 'key6',
+                                buttons={5:{1:(34.25,.7,118.125),2:(33.775,.7,116.9)}},
+                                closest_door=5,closest_button=1)
+        pilot.button(state,5)
+        pilot.equip.assert_called_once_with(state,'key6')
+        pilot.io.click_target.assert_not_called()
+        stand = pilot.walk.call_args.args[1]
+        self.assertAlmostEqual(stand[0],33.495)
+        self.assertAlmostEqual(stand[2],116.9)
+
     def test_008_suit_is_worn_before_lid_and_removed_before_selecting_a_card(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.find_008_suit, pilot.equip, pilot.manipulate = Mock(), Mock(), Mock()

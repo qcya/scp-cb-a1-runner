@@ -189,11 +189,12 @@ class Pilot:
         # Stock buttons sit .6 units beside the door and .1 units out from
         # its face. A button on the opposite face can be closer through a wall.
         face = None
+        surveillance = not force and getattr(s, 'room', '') == 'room2sl' and door_id in (s.roomdoors.get(0), s.roomdoors.get(1))
         if not force and len(reachable) == 2:
             p0, p1 = (p for _, p in reachable)
             offsets = [abs(p0[i] - p1[i]) for i in (0, 2)]
             axis = 0 if offsets[0] < offsets[1] else 2
-            if abs(min(offsets)-.2) < .015 and abs(max(offsets)-1.2) < .015:
+            if surveillance or (abs(min(offsets)-.2) < .015 and abs(max(offsets)-1.2) < .015):
                 side = s.pos[axis] - d.pos[axis]
                 on_opposite_faces = (p0[axis]-d.pos[axis]) * (p1[axis]-d.pos[axis]) < 0
                 if on_opposite_faces and abs(side) > .08:
@@ -220,7 +221,7 @@ class Pilot:
                 return False
             if not self.equip(s,tool):
                 return False
-        if s.closest_door==door_id and (not force or s.closest_button==b):
+        if s.closest_door==door_id and ((not force and not surveillance) or s.closest_button==b):
             self.stop()
             self.aim(s,p)
             # A closed door gives a natural opportunity to blink early. The
@@ -680,6 +681,17 @@ class Pilot:
         if goal=='release_lcz':
             if s.events.get('room2sl',(0,0,1))[2]==0 and s.targets.get('lockdown',(None,1))[1]<0:
                 return True
+            # The authored NPC links cross straight through the ground-floor
+            # stair door and can skip the reader waypoint at the upper door.
+            for slot in (0, 1):
+                door_id = s.roomdoors.get(slot)
+                door = s.doors.get(door_id)
+                if (door and not door.open and not door.locked
+                        and abs(s.pos[1] - door.pos[1] - .3) < .75
+                        and flat(s.pos, door.pos) < 1.85):
+                    self.detail = 'opening surveillance stair door ' + str(slot)
+                    self.button(s, door_id)
+                    return False
             self.manipulate(s,'lockdown','y',-1)
         elif goal=='contain_008':
             return self.contain_008(s)
