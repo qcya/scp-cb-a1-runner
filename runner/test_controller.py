@@ -337,8 +337,26 @@ class Checks(unittest.TestCase):
         self.assertFalse(pilot.step(state,{'goal':'release_lcz'}))
         pilot.button.assert_called_with(state,6)
         upper.open = True
+        state.buttons = {}
         self.assertFalse(pilot.step(state,{'goal':'release_lcz'}))
         pilot.manipulate.assert_called_once_with(state,'lockdown','y',-1)
+
+    def test_open_surveillance_upper_door_centers_the_player_before_crossing(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.walk = Mock()
+        # Actual collision at seq9406 after the real reader had opened.
+        door = SimpleNamespace(open=True,swing=180,pos=(34.125,1.875,121.0))
+        state = SimpleNamespace(pos=(34.401,2.177,122.44),roomdoors={1:6},doors={6:door},
+            buttons={6:{1:(34.025,2.575,120.4),2:(34.225,2.575,121.6)}},
+            targets={'lockdown':((31.808594,2.6914062,123.5625),80)})
+        self.assertTrue(pilot.cross_surveillance_upper_door(state))
+        pilot.walk.assert_called_with(state,[34.605,2.177,121.0],False)
+        state.pos = (34.605,2.177,121.075)
+        self.assertTrue(pilot.cross_surveillance_upper_door(state))
+        pilot.walk.assert_called_with(state,[33.475,2.177,121.0],False)
+        state.pos = (33.78,2.177,121.02)
+        self.assertFalse(pilot.cross_surveillance_upper_door(state))
+        self.assertTrue(pilot.remember['crossed_surveillance_upper'])
 
     def test_surveillance_moved_reader_uses_actual_side_of_closed_lower_door(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)

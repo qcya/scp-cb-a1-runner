@@ -617,6 +617,40 @@ class Pilot:
             self.lift(s, self.remember.get('escape_lift', bait))
         return False
 
+    def cross_surveillance_upper_door(self, s):
+        if self.remember.get('crossed_surveillance_upper'):
+            return False
+        door_id = s.roomdoors.get(1)
+        door = s.doors.get(door_id)
+        if not door or not door.open or abs(s.pos[1]-door.pos[1]-.3) > .65:
+            return False
+        buttons = list(s.buttons.get(door_id, {}).values())
+        if len(buttons) != 2:
+            return False
+        axis = 0 if abs(buttons[0][0]-buttons[1][0]) < abs(buttons[0][2]-buttons[1][2]) else 2
+        along = 2-axis
+        direction = math.copysign(1, s.targets['lockdown'][0][axis]-door.pos[axis])
+        crossed = (s.pos[axis]-door.pos[axis])*direction
+        if crossed > .32:
+            self.remember['crossed_surveillance_upper'] = True
+            self.route.clear()
+            self.last_path_at = 0
+            return False
+        if crossed < -1.6 or abs(s.pos[along]-door.pos[along]) > 1.85:
+            return False
+        if door.swing < 70:
+            self.stop()
+            return True
+        target = list(door.pos)
+        target[1] = s.pos[1]
+        # The next waypoint is diagonally behind a solid wall. Center on the
+        # opening from this side before crossing far enough for the collider.
+        aligning = crossed < .07 and abs(s.pos[along]-door.pos[along]) > .10
+        target[axis] += direction * (-.48 if aligning else .65)
+        self.detail = 'crossing the open upper surveillance doorway'
+        self.walk(s, target, False)
+        return True
+
     def wait_for_start_scene(self, s):
         if self.remember.get('start_scene_clear'):
             return False
@@ -712,6 +746,8 @@ class Pilot:
                     self.detail = 'opening surveillance stair door ' + str(slot)
                     self.button(s, door_id)
                     return False
+            if self.cross_surveillance_upper_door(s):
+                return False
             self.manipulate(s,'lockdown','y',-1)
         elif goal=='contain_008':
             return self.contain_008(s)
