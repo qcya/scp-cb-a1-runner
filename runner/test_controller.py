@@ -329,7 +329,7 @@ class Checks(unittest.TestCase):
         data=[
             ['sample','5733','QC000101010111H','1'],
             ['player','14.03348','.302','130.96857','116.22731','50.94051','1','914','14.034832','.8860178','130.96582'],
-            ['closest','931614728','0','0'],['inv','0','paper'],['inv','2','key6'],
+            ['closest','931614728','0','0'],['inv','0','paper'],['inv','1','paper'],['inv','2','key6'],
             ['item','931609608','supergasmask','13.422899','.042249996','130.66557','1'],
             ['item','931614728','key6','13.667535','.042249996','130.94551','1'],
             ['target','input','13.5','.5','125.21875','0','0','0','1'],
@@ -346,9 +346,9 @@ class Checks(unittest.TestCase):
         # The next native sample now points at the mask. A duplicate card
         # occupies another slot even though both cards share a template name.
         data[2]=['closest','931609608','0','0']
-        data.remove(data[6])
+        data[:]=[row for row in data if row[:2]!=['item','931614728']]
         data.insert(-1,['inv','3','key6'])
-        s=State(data);self.assertEqual(s.inv_count,3)
+        s=State(data);self.assertEqual(s.inv_count,4)
         pilot.last_click=0
         for _ in range(2):pilot.refine(s,omni=True)
         self.assertEqual(pilot.io.click_target.call_count,2)

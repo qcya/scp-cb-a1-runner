@@ -1,0 +1,71 @@
+{
+  "map_seed": "QC000101010111H",
+  "scene_seed": 173,
+  "perfect_rng": true,
+  "same_game_process": true,
+  "run_type": "one-life development run with input-client reconnects; 008 was already sealed before the capture",
+  "fields": [
+    "playable_tick",
+    "original_room",
+    "player_x",
+    "player_y",
+    "player_z"
+  ],
+  "rows": [
+    [
+      26249,
+      "testroom",
+      84.817604,
+      0.30945083,
+      66.94629
+    ],
+    [
+      26250,
+      "pocketdimension",
+      136.0,
+      0.8,
+      136.0
+    ],
+    [
+      26841,
+      "pocketdimension",
+      136.00073,
+      0.31059366,
+      142.62462
+    ],
+    [
+      26842,
+      "tunnel",
+      72.0,
+      0.4,
+      88.0
+    ]
+  ],
+  "race_room_entry": [
+    {
+      "room": "pocketdimension",
+      "wall_since_start_ms": 11049770
+    },
+    {
+      "room": "tunnel",
+      "wall_since_start_ms": 11182548
+    }
+  ],
+  "elapsed_between_room_entries": {
+    "playable_ticks": 592,
+    "playable_seconds_at_60_ticks_per_second": 9.866667,
+    "game_wall_ms": 132778
+  },
+  "continued_with": [
+    "key6",
+    "supergasmask"
+  ],
+  "source_conditions": {
+    "pocket_exit_roll_with_perfect_rng": 16,
+    "distance_threshold": 6.640625,
+    "target": "first generated tunnel",
+    "also_sets": "room2sl.EventState3=0",
+    "checkpoint2_requires": "008.EventState=2 when the 008 event is present"
+  },
+  "native_A1_verified": false
+}

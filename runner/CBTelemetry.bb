@@ -68,6 +68,7 @@ Function CBSnapshot()
 	WriteLine f,"status"+t+Str(Stamina)+t+Str(BlinkTimer)+t+Str(KillTimer)+t+SelectedEnding+t+Str(InvOpen)+t+sel+t+Str(RemoteDoorOn)+t+Str(WearingGasMask)+t+Str(Contained106)+t+Str(MenuOpen)+t+Str(GodMode)+t+Str(NoClip)+t+Str(Playable)+t+Str(GrabbedEntity)+t+Str(Crouch)+t+Str(MouseSens)+t+Str(InvertMouse)
 	WriteLine f,"closest"+t+Str(ci)+t+Str(cd)+t+Str(ClosestButton)
 	WriteLine f,"hazmat"+t+Str(WearingHazmat)
+	WriteLine f,"capability"+t+"106sinkhole"
 	For i=0 To MaxItemAmount-1
 		If Inventory(i)<>Null Then WriteLine f,"inv"+t+Str(i)+t+Inventory(i)\itemtemplate\tempname
 	Next
@@ -84,7 +85,7 @@ Function CBSnapshot()
 	Next
 	For e=Each Events
 		Select e\EventName
-			Case "room2sl","room049","008","room079","gateaentrance","gatea","914","room2ccont","room2tesla"
+			Case "room2sl","room049","008","room079","gateaentrance","gatea","914","room2ccont","room2tesla","106sinkhole"
 				WriteLine f,"event"+t+e\EventName+t+Str(e\room\obj)+t+Str(e\EventState)+t+Str(e\EventState2)+t+Str(e\EventState3)
 		End Select
 	Next
