@@ -27,5 +27,21 @@
       -11.96432
     ]
   ],
-  "native_A1_receipt": false
+  "native_A1_receipt": false,
+  "return_observation": {
+    "seq": 15278,
+    "room": "room4info",
+    "player_position": [
+      32.124165,
+      0.30200002,
+      124.23098
+    ],
+    "kill_timer": 0,
+    "scp049_position": [
+      32.048264,
+      0.201,
+      131.85126
+    ],
+    "wall_ms_at_room_entry": 6754092
+  }
 }
