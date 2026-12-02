@@ -1,0 +1,77 @@
+{
+  "scope": "One screen-off-center door operation in the live one-life development run. SCP-173 was not present at this door.",
+  "map_seed": "QC000101010111H",
+  "room": "room3",
+  "door_position": [
+    72.0,
+    0.0,
+    100.0
+  ],
+  "button_position": [
+    71.4,
+    0.7,
+    100.1
+  ],
+  "input": {
+    "seq": 24257,
+    "eye": [
+      71.480644,
+      0.9000628,
+      100.664764
+    ],
+    "player": [
+      71.48378,
+      0.30200002,
+      100.663864
+    ],
+    "yaw": 164.01538,
+    "pitch": 0.032197263
+  },
+  "input_method": "Windows left button down/up without F8 or a requested camera movement",
+  "horizontal_range_to_button": 0.570054,
+  "button_yaw": 171.87353367673833,
+  "button_pitch": 19.324967013601995,
+  "fields": [
+    "native_sequence",
+    "door_open",
+    "door_angle",
+    "camera_yaw",
+    "camera_pitch",
+    "native_reader_selected"
+  ],
+  "samples": [
+    [
+      24258,
+      false,
+      0.0,
+      164.01674,
+      0.032197263,
+      true
+    ],
+    [
+      24260,
+      true,
+      2.3333333,
+      164.0187,
+      0.032197263,
+      true
+    ],
+    [
+      24308,
+      true,
+      114.333374,
+      -131.34213,
+      0.032197263,
+      false
+    ],
+    [
+      24337,
+      true,
+      180.0,
+      -175.8281,
+      0.032197263,
+      false
+    ]
+  ],
+  "native_A1_verified": false
+}
