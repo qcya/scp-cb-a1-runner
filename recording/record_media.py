@@ -17,12 +17,31 @@ WHEEL_URL = ('https://files.pythonhosted.org/packages/2c/c6/fa760e12a2483469e2bf
              'imageio_ffmpeg-0.6.0-py3-none-win_amd64.whl')
 WHEEL_SHA = '02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a'
 FFMPEG_SHA = '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3'
+WCAP_URL = 'https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe'
+WCAP_SHA = '4bd124febf537f0f569bd5cb7486ddbb9e664b509f39e421e6949767829b6be6'
 SMALL_W, SMALL_H, SAMPLE_RATE = 32, 18, 30
 
 
 def digest(path):
     with path.open('rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def wcap_for(directory):
+    bundled = Path(__file__).resolve().parent / 'capture' / 'wcap-x64.exe'
+    cached = directory / 'wcap-x64.exe'
+    for existing in (bundled, cached):
+        if existing.is_file() and digest(existing) == WCAP_SHA:
+            return existing
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as temporary:
+        partial = Path(temporary) / cached.name
+        with urllib.request.urlopen(WCAP_URL, timeout=90) as source, partial.open('wb') as dest:
+            shutil.copyfileobj(source, dest)
+        if digest(partial) != WCAP_SHA:
+            raise ValueError('Downloaded wcap does not match the pinned Windows recorder')
+        partial.replace(cached)
+    return cached
 
 
 def ffmpeg_for(directory):

@@ -1,0 +1,57 @@
+"""A recording can only be cropped against its own finished game."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from watch import active_token, archived_finish
+from record_media import wcap_for
+
+
+class RecordingReceipts(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.game = Path(temp.name) / 'game'
+        self.game.mkdir()
+        self.take = self.game.parent / 'attempts' / 'example'
+        self.take.mkdir(parents=True)
+        self.token = 'a' * 32
+        self.seed = 'example'
+        proof = dict(run_token=self.token, seed=self.seed, ending='A1', one_life=True, loaded_saves=0, wall_ms=6000)
+        (self.take / 'launch.json').write_text(json.dumps({'run_token': self.token}))
+        (self.take / 'reference-candidate.json').write_text(json.dumps(proof))
+        (self.game / 'CB-newrun-status.tsv').write_text(f'{self.token}\texample\t0\tSafe\tstart\n')
+        (self.take / 'CB-race.tsv').write_text('event\twall_ms\tseed\tvalue\nstart\t0\texample\tstart\nroom\t1\texample\tgatea\nfinish\t6000\texample\tA1\n')
+        (self.take / 'CB-clock.tsv').write_text('event\tseed\twinmm_ms\nstart\texample\t1000\nfinish\texample\t7000\n')
+        (self.take / 'CB-scene.tsv').write_text(f'{self.token}\texample\t173\t1\t0\n')
+        (self.take / 'CB-tape-status.tsv').write_text(f'finished\t{self.token}\t360\t0\t5000\n')
+        (self.take / 'CB-intro173.tsv').write_text('event\trun\tmap\twinmm_ms\tdistance\theight_gap\taction\n'
+                                                   f'guard_exit\t{self.token}\texample\t1100\t6.3\t1.48\tclear\n')
+        speech = 'event\ttoken\tseed\ttick\tchannel\twinmm_ms\telapsed_ms\n'
+        for event, tick, ms in [('requested', 60, 2000), ('playing', 60, 2000), ('ended', 359, 6942)]:
+            speech += f'{event}\t{self.token}\texample\t{tick}\t7\t{ms}\t{ms-2000}\n'
+        (self.take / 'CB-gate-audio.tsv').write_text(speech)
+
+    def test_only_matching_complete_archive_exports(self):
+        self.assertEqual(active_token(self.game, self.seed), self.token)
+        self.assertEqual(archived_finish(self.game, self.seed, self.token, 0)[:2], (self.take, 6000))
+        self.assertIsNone(archived_finish(self.game, self.seed, 'b'*32, 0))
+        (self.take / 'CB-gate-audio.tsv').unlink()
+        self.assertIsNone(archived_finish(self.game, self.seed, self.token, 0))
+
+    def test_failed_attempt_cannot_be_cropped(self):
+        (self.take / 'failure.txt').write_text('death')
+        self.assertIsNone(archived_finish(self.game, self.seed, self.token, 0))
+
+    def test_pinned_recorder_rejects_changed_download(self):
+        import io
+        with patch('record_media.urllib.request.urlopen', return_value=io.BytesIO(b'not the recorder')):
+            with self.assertRaisesRegex(ValueError, 'pinned'):
+                wcap_for(self.game)
+        self.assertFalse((self.game / 'wcap-x64.exe').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

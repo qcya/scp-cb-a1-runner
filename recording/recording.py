@@ -10,12 +10,8 @@ import sys
 import threading
 import time
 
-from record_media import SMALL_W, SMALL_H, analyze, digest, duration, export_clip, ffmpeg_for, frameprint, make_master, native_start, tick_delta
+from record_media import SMALL_W, SMALL_H, analyze, duration, export_clip, ffmpeg_for, frameprint, make_master, native_start, tick_delta, wcap_for
 from verify_run import result
-
-BASE = Path(__file__).resolve().parent
-WCAP_SHA = '4bd124febf537f0f569bd5cb7486ddbb9e664b509f39e421e6949767829b6be6'
-
 
 def winfunc(dll, name, result_type, *args):
     fn=getattr(dll,name)
@@ -125,10 +121,9 @@ class Recorder:
         self.attempt.mkdir(parents=True,exist_ok=True)
         private=self.attempt/'capture-service'
         private.mkdir(exist_ok=True)
-        binary=BASE/'capture'/'wcap-x64.exe'
-        if digest(binary)!=WCAP_SHA:
-            raise ValueError('Portable window recorder checksum mismatch')
-        self.exe=ffmpeg_for(self.game.parent/'capture-tools')
+        tools_dir=self.game.parent/'capture-tools'
+        binary=wcap_for(tools_dir)
+        self.exe=ffmpeg_for(tools_dir)
         self.desktop=Desktop()
         if self.desktop.find('wcap_window_class',None):
             raise RuntimeError('A separate wcap recorder is already running. Its capture and configuration are in use.')
@@ -227,10 +222,11 @@ class Recorder:
             self.desktop.message(self.hwnd,0x0402,0,8000)
         raise RuntimeError('Window/audio capture failed using both GPU and software H.264 encoders')
 
-    def finish(self, verified_ms=None):
+    def finish(self, verified_ms=None, archived_proof=None):
         """Always preserve the raw capture; recording failure never rewrites the gameplay result."""
         try:
             elapsed=None
+            evidence_dir=self.game
             if verified_ms is not None:
                 _,elapsed=result(self.game/'CB-race.tsv',self.seed)
                 if elapsed!=verified_ms:
@@ -238,9 +234,6 @@ class Recorder:
             if self.raw is None:
                 raise RuntimeError('No active game recording')
             self.metadata['fragmented_capture']=self.raw.name
-            if elapsed is not None:
-                # Preserve the ending transition in the full-length master.
-                time.sleep(5)
             self.end_request=self.desktop.clock()
             self.desktop.message(self.hwnd,0x0402,0,30000)
             self._close_service()
@@ -251,6 +244,12 @@ class Recorder:
             make_master(self.exe,self.raw,master)
             self.metadata['master']=master.name
             self.metadata['master_seconds']=seconds=duration(self.exe,master)
+            if archived_proof:
+                proof = archived_proof()
+                if proof is not None:
+                    evidence_dir, elapsed, receipt = proof
+                    self.metadata.update(run_token=receipt['run_token'],
+                                         verified_replay=bool(receipt.get('verified_replay')))
             # MP4 sample timestamps start at zero. The last emitted media timestamp
             # approximates the stop command. Real image matches refine this estimate.
             approx=(self.end_request-round(seconds*1000))&0xffffffff
@@ -272,7 +271,7 @@ class Recorder:
                     if tick_delta(origin,self.started_tick)<-200 or lag>1100:
                         self.metadata['alignment']=alignment
                         raise ValueError('Capture start and end clocks disagree; full recording is preserved without a guessed crop')
-                start=native_start(self.game,self.seed,elapsed)
+                start=native_start(evidence_dir,self.seed,elapsed)
                 if start is None:
                     start=self.observed_start
                     alignment['race_start']='observed from file polling'

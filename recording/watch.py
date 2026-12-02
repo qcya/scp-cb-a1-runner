@@ -10,6 +10,62 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
 from recording import Desktop, Recorder, winfunc
+from dialogue_integrity import verify_audio
+from record_media import native_start
+from runner_core import confirmed_opening, confirmed_settings, tape_status
+from verify_run import result
+
+
+def active_token(game, seed):
+    try:
+        fields = (game / 'CB-newrun-status.tsv').read_text('ascii').strip().split('\t')
+    except (OSError, UnicodeError):
+        return None
+    if len(fields) != 5 or (fields[1], fields[2], fields[3].lower(), fields[4]) != (seed, '0', 'safe', 'start'):
+        return None
+    token = fields[0]
+    if len(token) == 32 and all(c in '0123456789abcdef' for c in token):
+        return token
+    return None
+
+
+def archived_finish(game, seed, token, timeout=8):
+    """Only the immutable runner archive for the observed process may certify its clip."""
+    if token is None:
+        return None
+    deadline = time.monotonic() + timeout
+    while True:
+        for launch in (game.parent / 'attempts').glob('*/launch.json'):
+            try:
+                attempt = launch.parent
+                if json.loads(launch.read_text('utf-8')).get('run_token') != token:
+                    continue
+                if (attempt / 'failure.txt').exists():
+                    return None
+                for name in ('result.json', 'reference-candidate.json'):
+                    path = attempt / name
+                    if path.exists():
+                        break
+                else:
+                    continue
+                proof = json.loads(path.read_text('utf-8'))
+                if (proof.get('run_token'), proof.get('seed'), proof.get('ending'),
+                    proof.get('one_life'), proof.get('loaded_saves')) != (token, seed, 'A1', True, 0):
+                    continue
+                _, elapsed = result(attempt / 'CB-race.tsv', seed)
+                if (elapsed != proof.get('wall_ms') or native_start(attempt, seed, elapsed) is None
+                        or tape_status(attempt)[:2] != ['finished', token]):
+                    continue
+                confirmed_settings(attempt, seed, token)
+                confirmed_opening(attempt, seed, token)
+                verify_audio(attempt / 'CB-gate-audio.tsv', seed, token)
+                return attempt, elapsed, proof
+            except (OSError, UnicodeError, ValueError, KeyError, TypeError):
+                # The runner copies the receipts after its game process exits.
+                continue
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(.15)
 
 
 class GameProcess:
@@ -75,21 +131,28 @@ def main():
     output = args.out.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         parser.error("请选择新的或空的录制目录")
-    process = wait_for_game((game / "SCP-A1.exe").resolve(), args.timeout)
-    recorder = Recorder(output, game, "QC000101010111H", args.width, args.height)
+    seed = "QC000101010111H"
+    recorder = Recorder(output, game, seed, args.width, args.height)
+    recorder.prepare()
+    process = None
+    token = None
     try:
-        recorder.prepare()
+        print("录制器已就绪，正在等游戏窗口。", flush=True)
+        process = wait_for_game((game / "SCP-A1.exe").resolve(), args.timeout)
         recorder.attach(process, timeout=args.timeout)
         try:
             while process.poll() is None:
-                time.sleep(0.25)
+                if token is None:
+                    token = active_token(game, seed)
+                time.sleep(0.1)
         except KeyboardInterrupt:
-            pass
+            token = None
     finally:
         try:
-            metadata = recorder.finish()
+            metadata = recorder.finish(archived_proof=lambda: archived_finish(game, seed, token))
         finally:
-            process.close()
+            if process is not None:
+                process.close()
     print(json.dumps(metadata, ensure_ascii=False, indent=2))
     return 1 if metadata.get("error") else 0
 
