@@ -21,6 +21,11 @@ class RefinementMiss(Exception):
     """Both real access cards became Mastercards on Very Fine."""
 
 
+def can_probe_look(s):
+    dressing = getattr(s,'selected','') in ('hazmatsuit','hazmatsuit2','hazmatsuit3','vest','finevest','veryfinevest')
+    return s.playable and not (s.menu or s.inv_open or s.ending or s.kill < 0 or getattr(s,'grab',0) or dressing)
+
+
 class Pilot:
     def __init__(self, io, game, graph, write):
         self.io,self.game,self.graph,self.write = io,game,graph,write
@@ -63,10 +68,11 @@ class Pilot:
         mx=round(clamp(-.48*dyaw/gain,-95,95))
         my=round(clamp(.48*dpitch/gain,-65,65))*(-1 if s.invert else 1)
         if hasattr(s, 'sequence'):
-            gameplay = s.playable and not (s.menu or s.inv_open or s.ending or s.kill < 0)
+            gameplay = can_probe_look(s)
             change = self.io.observe_look(s.sequence,s.yaw,s.pitch,mx,my,gameplay,s.invert)
             if change is True and self.write:
-                self.write('mouse_transport', method='GetCursorPos/SetCursorPos', sequence=s.sequence)
+                method = 'GetCursorPos/SetCursorPos' if self.io.use_cursor_steps else 'SendInput'
+                self.write('mouse_transport', method=method, sequence=s.sequence)
             elif isinstance(change,str) and self.write:
                 self.write('mouse_axis', axis=change, sequence=s.sequence)
         if mx or my:
@@ -182,12 +188,21 @@ class Pilot:
                 # before turning towards a waypoint behind its adjacent wall.
                 target = list(door.pos)
                 target[1] = s.pos[1]
-                align = progress < .1 and abs(s.pos[along]-door.pos[along])>.07
+                offset = abs(s.pos[along]-door.pos[along])
+                # Once centered, allow camera bob and turning inertia before
+                # asking for lateral movement again. At the 008 inner door the
+                # observed offset alternated between .068 and .073 for 100 frames.
+                if offset <= .07 or progress >= .1:
+                    self.remember['centered_doorway'] = crossing
+                elif offset > .16:
+                    self.remember.pop('centered_doorway',None)
+                align = self.remember.get('centered_doorway') != crossing
                 target[axis] = s.pos[axis] if align else door.pos[axis]+sign*.63
                 self.detail = 'centering on the open doorway'
                 self.walk(s,target,False)
                 return True
         self.remember.pop('crossing_doorway')
+        self.remember.pop('centered_doorway',None)
         return False
 
     def close_testroom_exit(self, s, stage):
@@ -485,7 +500,16 @@ class Pilot:
             # lid handler tests collider distance and camera frustum, not a
             # clear ray to this pivot or contact with its center.
             if math.dist(s.pos, p) >= .95:
-                self.target(s, label, .55)
+                inner = s.doors.get(s.roomdoors.get(1))
+                if inner and flat(inner.pos,p) > .72:
+                    # The last authored waypoint is the airlock door behind us.
+                    # Approach the near face, stopping inside the native reach.
+                    fraction = .72 / flat(inner.pos,p)
+                    stand = (p[0]+(inner.pos[0]-p[0])*fraction, s.pos[1],
+                             p[2]+(inner.pos[2]-p[2])*fraction)
+                    self.walk(s,stand,False)
+                else:
+                    self.target(s,label,.55)
                 return
         else:
             reach = .85 if label in ('key', 'dial') else .57
@@ -1120,7 +1144,7 @@ def run(args):
                 return 0 if passed else 2
             if s.kill<0:
                 raise RuntimeError('Player died before A1')
-            if s.inv_open or s.menu or not s.playable:
+            if not can_probe_look(s):
                 io.look_probe = io.cursor_probe = None
             if s.menu:
                 raise InterruptedError('Game paused')

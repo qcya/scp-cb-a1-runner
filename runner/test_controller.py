@@ -104,6 +104,45 @@ class Checks(unittest.TestCase):
             self.assertEqual(io.cursor_y_sign,-1 if should_reverse else 1)
             self.assertEqual(io.cursor_x_sign,1)
 
+    def test_stalled_cursor_recovers_relative_input_without_repeated_switches(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io.look_probe, io.buttons, io.held = False,None,set(),set()
+        with mockpatch('win_input.time.monotonic', side_effect=[.21*i for i in range(240)]):
+            transitions=[]
+            for seq in range(120):
+                if io.observe_look(seq,-80.60148,69.47583,-95,-65,True) is True:
+                    transitions.append(io.use_cursor_steps)
+            self.assertEqual(transitions,[True,False])
+            # The native relative packet finally caused a real turn. A later
+            # independent loss can recover, with the same bounded retry count.
+            io.observe_look(120,-73,65,-95,-65,True)
+            for seq in range(121,141):
+                if io.observe_look(seq,-73,65,-95,-65,True) is True:
+                    transitions.append(io.use_cursor_steps)
+            self.assertEqual(transitions,[True,False,True])
+
+    def test_cursor_recovery_excludes_dressing_pointer_and_grab_frames(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io.look_probe, io.buttons, io.held = True,None,set(),set()
+        io.look=Mock()
+        io.frame_timeout=0
+        pilot=Pilot(io,None,None,Mock())
+        s=SimpleNamespace(eye=(0,.6,0),yaw=0,pitch=0,sens=0,invert=False,playable=True,
+                          menu=False,inv_open=False,ending='',kill=0,selected='',grab=0)
+        seq=0
+        with mockpatch('win_input.time.monotonic', side_effect=[.21*i for i in range(260)]):
+            for selected,grab,held in [('hazmatsuit',0,set()),('vest',0,set()),('',1,set()),('',0,{'f8'})]:
+                s.selected,s.grab,io.held=selected,grab,held
+                for _ in range(32):
+                    seq+=1;s.sequence=seq;pilot.aim(s,(1,.6,0))
+                self.assertTrue(io.use_cursor_steps)
+                self.assertIsNone(io.look_probe)
+            s.selected,s.grab,io.held='',0,set()
+            for _ in range(25):
+                seq+=1;s.sequence=seq;pilot.aim(s,(1,.6,0))
+            pilot.write.assert_called_once()
+            self.assertEqual(pilot.write.call_args.kwargs['method'],'SendInput')
+
     def test_cursor_mouselook_reads_physical_position_for_every_step(self):
         io = WinInput.__new__(WinInput)
         io.use_cursor_steps, io._ready, io.u = True, Mock(), Mock()
@@ -248,6 +287,22 @@ class Checks(unittest.TestCase):
         state.pos=(87.99,.302,91.65)
         self.assertFalse(pilot.cross_open_door(state))
         self.assertNotIn('crossing_doorway',pilot.remember)
+
+    def test_008_inner_airlock_does_not_toggle_alignment_with_turning_inertia(self):
+        pilot=Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.walk=Mock()
+        pilot.remember['crossing_doorway']=(5,2,-1)
+        door=SimpleNamespace(pos=(86.84375,0,88.5625),open=True,swing=180)
+        state=SimpleNamespace(pos=(86.911934,.302,89.778786),doors={5:door})
+        self.assertTrue(pilot.cross_open_door(state))
+        pilot.walk.assert_called_with(state,[86.84375,.302,87.9325],False)
+        # Actual next frames straddled the old .07-unit tolerance.
+        state.pos=(86.91507,.302,89.77733)
+        self.assertTrue(pilot.cross_open_door(state))
+        pilot.walk.assert_called_with(state,[86.84375,.302,87.9325],False)
+        state.pos=(87.10,.302,89.8)
+        self.assertTrue(pilot.cross_open_door(state))
+        pilot.walk.assert_called_with(state,[86.84375,.302,89.8],False)
 
     def test_blink_before_opening_the_testroom_reader(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
@@ -704,6 +759,19 @@ class Checks(unittest.TestCase):
         pilot.find_008_suit(state)
         pilot.go.assert_called_once_with(state,(1+276/256,.05,2+372/256),100,.44,True)
         pilot.io.click_target.assert_called_once_with('item', None)
+
+    def test_008_approaches_the_near_side_of_the_container_beyond_the_last_waypoint(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.walk, pilot.target = Mock(), Mock()
+        inner = SimpleNamespace(pos=(86.84375,0,88.5625))
+        lid = (86.859375,.5078125,85.984375)
+        s = SimpleNamespace(pos=(86.85536,.302,88.097664),roomdoors={1:7},doors={7:inner},
+                            targets={'lid':(lid,0,0,False,1)})
+        pilot.manipulate(s,'lid','y',1)
+        stand = pilot.walk.call_args.args[1]
+        self.assertAlmostEqual(stand[2],86.70436,places=4)
+        self.assertLess(abs(stand[0]-lid[0]),.01)
+        pilot.target.assert_not_called()
 
     def test_drag_respects_inverted_mouse_for_stock_008(self):
         for invert, movement in ((0,90),(1,-90)):

@@ -110,6 +110,8 @@ class WinInput:
     cursor_x_sign = 1
     cursor_y_sign = 1
     cursor_probe = None
+    switches_without_motion = 0
+    feedback_degrees = 0.0
 
     def __init__(self, title="SCP - Containment Breach", hwnd=None):
         self.u = _user32()
@@ -286,28 +288,45 @@ class WinInput:
         angle, delta = (yaw, dx) if axis == "yaw" else (pitch, dy)
         direction = (axis, delta > 0)
         now = time.monotonic()
+        # MouseLook turns yaw against MouseXSpeed, and vertical direction
+        # depends on the game's invert setting. Let axis calibration resolve a
+        # reversed cursor before trying the other Windows input method.
+        expected = -dx if axis == "yaw" else (-dy if invert_y else dy)
+        sign = 1 if expected > 0 else -1
         if self.use_cursor_steps:
-            # Native MouseLook turns yaw against MouseXSpeed; vertical direction
-            # also depends on the game's own invert-mouse option.
-            expected = -dx if axis == "yaw" else (-dy if invert_y else dy)
-            return self._check_cursor_direction(sequence, axis, angle, expected, now)
+            calibration = self._check_cursor_direction(sequence, axis, angle, expected, now)
+            if calibration:
+                self.look_probe = None
+                return calibration
+        if axis == 'pitch' and sign * angle >= 69.99:
+            self.look_probe = None
+            return False
         if self.look_probe is not None:
-            previous, initial, requested, last_time, active_time, count = self.look_probe
+            previous, initial, other_initial, requested, last_time, active_time, count = self.look_probe
             if sequence == previous:
                 return False
-            moved = abs((angle - initial + 180) % 360 - 180)
-            if sequence > previous and direction == requested and moved < .35:
-                count += 1
-                # A suspended controller or an unusually slow render contributes
-                # at most one ordinary observation interval to the decision.
-                active_time += min(.2, max(0.0, now - last_time))
-                self.look_probe = (sequence, initial, requested, now, active_time, count)
-                if count >= 6 and active_time >= .8:
-                    self.use_cursor_steps = True
-                    self.look_probe = self.cursor_probe = None
-                    return True
-                return False
-        self.look_probe = (sequence, angle, direction, now, 0.0, 1)
+            if sequence > previous and direction == requested:
+                movement = (angle - initial + 180) % 360 - 180
+                other_angle = pitch if axis == 'yaw' else yaw
+                other_movement = (other_angle - other_initial + 180) % 360 - 180
+                if abs(movement) >= .35:
+                    self.feedback_degrees = max(0.0, self.feedback_degrees + movement * sign)
+                    if self.feedback_degrees >= 2:
+                        self.switches_without_motion = 0
+                        self.feedback_degrees = 0.0
+                if abs(movement) < .35 and abs(other_movement) < .35:
+                    count += 1
+                    active_time += min(.2, max(0.0, now-last_time))
+                    self.look_probe = (sequence,initial,other_initial,requested,now,active_time,count)
+                    frames, seconds = (20,2.4) if self.use_cursor_steps else (6,.8)
+                    if count >= frames and active_time >= seconds and self.switches_without_motion < 2:
+                        self.use_cursor_steps = not self.use_cursor_steps
+                        self.switches_without_motion += 1
+                        self.feedback_degrees = 0.0
+                        self.look_probe = self.cursor_probe = None
+                        return True
+                    return False
+        self.look_probe = (sequence,angle,pitch if axis == 'yaw' else yaw,direction,now,0.0,1)
         return False
 
     def _check_cursor_direction(self, sequence, axis, angle, expected, now):
