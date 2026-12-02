@@ -422,6 +422,40 @@ class Checks(unittest.TestCase):
         self.assertFalse(pilot.cross_open_door(state))
         self.assertNotIn('crossing_doorway',pilot.remember)
 
+    def test_966_crosses_both_inner_frames_before_turning_for_the_next_room(self):
+        # 26216: the next reader was chosen while the player was still west
+        # of the first door. The second door's normal is perpendicular.
+        graph=SimpleNamespace(rooms={1:('room966',(88,0,72)), 2:('testroom',(88,0,64)),
+                                     3:('tunnel',(80,0,72))})
+        pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk=Mock()
+        entry=SimpleNamespace(pos=(86.4375,0,72),room=1,card=3,open=True,swing=180)
+        leave=SimpleNamespace(pos=(88,0,70.125),room=1,card=3,open=True,swing=180)
+        state=SimpleNamespace(room_id=1,pos=(86.06936,.302,71.739105),doors={7:entry,8:leave})
+        self.assertTrue(pilot.cross_966_reader(state,2))
+        self.assertEqual(pilot.remember['crossing_doorway'],(7,0,1))
+        pilot.walk.assert_called_with(state,[86.06936,.302,72],False)
+        state.pos=(86.7878,.302,71.96064)
+        self.assertFalse(pilot.cross_966_reader(state,2))
+        state.pos=(87.935,.302,70.44)
+        self.assertTrue(pilot.cross_966_reader(state,2))
+        self.assertEqual(pilot.remember['crossing_doorway'],(8,2,-1))
+        state.pos=(88.01,.302,69.81)
+        self.assertTrue(pilot.cross_966_reader(state,3))
+        self.assertEqual(pilot.remember['crossing_doorway'],(8,2,1))
+
+    def test_966_uses_normal_sprint_for_a_nearby_pursuing_106(self):
+        pilot=Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.aim=Mock(return_value=(0,0))
+        s=SimpleNamespace(room='room966',pos=(86.40393,.302,71.96597),
+                          eye=(86.388,.91,71.967),npcs=[(2,(84.30227,.187,71.84226),-204.83,0,False)],
+                          crouch=0,blink=400,stamina=98,inv={})
+        pilot.walk(s,(86.4375+.63,.302,72),False)
+        pilot.io.set_keys.assert_called_with(['forward','sprint'])
+        s.npcs[0]=(2,s.npcs[0][1],10,0,False)
+        pilot.walk(s,(86.4375+.63,.302,72),False)
+        pilot.io.set_keys.assert_called_with(['forward'])
+
     def test_008_inner_airlock_does_not_toggle_alignment_with_turning_inertia(self):
         pilot=Pilot(Mock(frame_timeout=0),None,None,None)
         pilot.walk=Mock()

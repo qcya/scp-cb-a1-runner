@@ -119,7 +119,11 @@ class Pilot:
         keys=[]
         if abs(yaw)<65:
             keys.append('forward')
-            if sprint and abs(yaw)<22 and flat(s.pos,p)>.9 and s.stamina>12:
+            distance = flat(s.pos,p)
+            fleeing_106 = s.room == 'room966' and any(
+                kind == 2 and not idle and state <= -10 and math.dist(s.pos, pos) < 5
+                for kind, pos, state, idle, _ in s.npcs)
+            if abs(yaw)<22 and s.stamina>12 and (sprint and distance>.9 or fleeing_106 and distance>.47):
                 keys.append('sprint')
         self.io.set_keys(keys)
 
@@ -173,6 +177,24 @@ class Pilot:
             return False
         self.remember['crossing_doorway'] = (door_id,axis,sign)
         return self.cross_open_door(s)
+
+    def cross_966_reader(self, s, next_room):
+        origin = self.graph.rooms[s.room_id][1]
+        destination = self.graph.rooms[next_room][1]
+        for door_id, door in s.doors.items():
+            if door.room != s.room_id or door.card != 3 or not door.open or door.swing < 70:
+                continue
+            # The two readers have perpendicular normals. The NPC graph connects
+            # them directly, cutting through the wall beside the open first door.
+            axis = 0 if abs(door.pos[0]-origin[0]) > abs(door.pos[2]-origin[2]) else 2
+            outward = math.copysign(1, door.pos[axis]-origin[axis])
+            leaving = (destination[axis]-origin[axis])*outward > 1
+            direction = outward if leaving else -outward
+            progress = (s.pos[axis]-door.pos[axis])*direction
+            if -.60 < progress < .32 and abs(s.pos[2-axis]-door.pos[2-axis]) < .70:
+                self.remember['crossing_doorway'] = (door_id,axis,direction)
+                return self.cross_open_door(s)
+        return False
 
     def cross_open_door(self, s):
         crossing = self.remember.get('crossing_doorway')
@@ -1042,6 +1064,8 @@ class Pilot:
             next_room=self.leg[current+1]
             self.allowed_rooms={s.room_id,next_room}
             self.detail='travelling via '+self.graph.rooms[next_room][0]
+            if s.room == 'room966' and self.cross_966_reader(s,next_room):
+                return False
             if goal not in ('pickup_mask_key1','pickup_key2') and self.watch_corridor(s,next_room):
                 return False
             self.go(s,self.graph.rooms[next_room][1],next_room)
