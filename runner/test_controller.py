@@ -344,9 +344,9 @@ class Checks(unittest.TestCase):
     def test_open_surveillance_upper_door_centers_the_player_before_crossing(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.walk = Mock()
-        # Actual collision at seq9406 after the real reader had opened.
+        # Actual collision persisted from seq9406 through seq9564 after the real reader had opened.
         door = SimpleNamespace(open=True,swing=180,pos=(34.125,1.875,121.0))
-        state = SimpleNamespace(pos=(34.401,2.177,122.44),roomdoors={1:6},doors={6:door},
+        state = SimpleNamespace(pos=(34.401,2.177,123.166),roomdoors={1:6},doors={6:door},
             buttons={6:{1:(34.025,2.575,120.4),2:(34.225,2.575,121.6)}},
             targets={'lockdown':((31.808594,2.6914062,123.5625),80)})
         self.assertTrue(pilot.cross_surveillance_upper_door(state))

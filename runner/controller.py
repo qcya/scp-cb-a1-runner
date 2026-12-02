@@ -636,7 +636,7 @@ class Pilot:
             self.route.clear()
             self.last_path_at = 0
             return False
-        if crossed < -1.6 or abs(s.pos[along]-door.pos[along]) > 1.85:
+        if crossed < -1.6 or abs(s.pos[along]-door.pos[along]) > 3.15:
             return False
         if door.swing < 70:
             self.stop()
