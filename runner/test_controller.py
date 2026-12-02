@@ -117,6 +117,22 @@ class Checks(unittest.TestCase):
         pilot.io.set_keys.assert_called_once_with(['back', 'right'])
         pilot.io.tap.assert_not_called()
 
+    def test_keep_watching_173_beyond_old_distance_limit_and_through_the_exit(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.aim = Mock(return_value=(0, 0))
+        statue = (38.825, .32, 124.747)
+        state = SimpleNamespace(room='room2testroom2', inv={'key2'}, crouch=False,
+                                pos=(36.692,.302,127.618), yaw=-147,
+                                npcs=[(1, statue, 0, 0, False)])
+        # Native tick 7084 from the independent fatal retreat outside 3.5 units.
+        pilot.walk(state, (32, .18, 128))
+        pilot.aim.assert_called_with(state, (statue[0], statue[1]+.5, statue[2]))
+        state.room = 'room4info'
+        state.pos = (35.95, .302, 128)
+        pilot.walk(state, (32, .18, 128))
+        pilot.aim.assert_called_with(state, (statue[0], statue[1]+.5, statue[2]))
+        self.assertTrue(pilot.remember['testroom_exit_watch'])
+
     def test_blink_before_opening_the_testroom_reader(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         door = SimpleNamespace(pos=(37.5, 0, 127.0625), card=1, open=False)

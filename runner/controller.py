@@ -82,13 +82,20 @@ class Pilot:
             # pickup must not leave the rest of the route in crouch mode.
             self.last_stand = time.monotonic()
             self.io.tap('crouch')
-        # The test-room doorframe can hide the collider from the camera for
-        # one update while the player remains exposed to 173 at ground level.
-        # Keep facing it while backing out with the card, even across that seam.
+        # A doorway can block the camera's collider ray before it is safe
+        # to turn away. Watch 173 through the room exit and the next threshold.
         leaving_test = s.room == 'room2testroom2' and 'key2' in s.inv
-        nearby=[(n,q) for n,q,state,idle,visible in s.npcs
-                if flat(s.pos,q)<6 and abs(q[1]-s.pos[1])<2.4 and not idle
-                and (visible or (leaving_test and n==1 and flat(s.pos,q)<3.5))]
+        local = [(n,q,visible) for n,q,state,idle,visible in s.npcs
+                 if not idle and abs(q[1]-s.pos[1])<2.4]
+        if leaving_test:
+            self.remember['testroom_exit_watch'] = True
+        elif self.remember.get('testroom_exit_watch'):
+            still_exposed = any(n==1 and (visible or flat(s.pos,q)<8) for n,q,visible in local)
+            if not still_exposed:
+                self.remember.pop('testroom_exit_watch')
+        watching = self.remember.get('testroom_exit_watch', False)
+        nearby=[(n,q) for n,q,visible in local
+                if (visible and flat(s.pos,q)<6) or (n==1 and watching)]
         statue=next((q for n,q in nearby if n==1),None)
         if statue is not None:
             # Keep the statue in view, independently choose a movement direction.
@@ -218,7 +225,9 @@ class Pilot:
             self.aim(s,p)
             # A closed door gives a natural opportunity to blink early. The
             # live line-of-sight observation overrides any rehearsal timing.
-            if not d.open and not force and 0<s.blink<210 and s.room!='room2testroom2' and not self.statue_in_sight(s) and time.monotonic()-self.last_blink>2.2:
+            if (not d.open and not force and 0<s.blink<210 and s.room!='room2testroom2'
+                    and not self.remember.get('testroom_exit_watch') and not self.statue_in_sight(s)
+                    and time.monotonic()-self.last_blink>2.2):
                 self.last_blink=time.monotonic()
                 self.io.tap('blink')
                 return False

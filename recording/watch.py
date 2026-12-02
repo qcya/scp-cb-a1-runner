@@ -5,6 +5,7 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -89,7 +90,7 @@ class GameProcess:
         self.close_handle(self.handle)
 
 
-def wait_for_game(binary, timeout):
+def wait_for_game(binary, timeout, launcher=None):
     desktop = Desktop()
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     open_process = winfunc(kernel, "OpenProcess", wintypes.HANDLE, wintypes.DWORD,
@@ -101,6 +102,8 @@ def wait_for_game(binary, timeout):
     wait = winfunc(kernel, "WaitForSingleObject", wintypes.DWORD, wintypes.HANDLE, wintypes.DWORD)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if launcher is not None and launcher.poll() is not None:
+            raise RuntimeError(f"运行器在游戏窗口出现前已退出（退出码 {launcher.returncode}）")
         hwnd = desktop.u.GetForegroundWindow()
         if hwnd:
             pid, _ = desktop.owner(hwnd)
@@ -119,6 +122,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", type=Path, help="运行器工作副本中的 game 目录")
     parser.add_argument("--out", required=True, type=Path, help="本次录制的空输出目录")
+    parser.add_argument("--launch", action="store_true", help="录制器准备好后自动启动本仓库的运行器")
+    parser.add_argument("--steam-dir", type=Path, help="与 --launch 同用，指定 Steam 安装的游戏目录")
     parser.add_argument("--timeout", type=int, default=900, help="等待游戏窗口的秒数")
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
@@ -127,7 +132,11 @@ def main():
         parser.error("录制辅助工具需要 Windows 和 Python 3.11 或更高版本")
     if min(args.timeout, args.width, args.height) <= 0:
         parser.error("时间和画面尺寸须为正数")
-    game = args.game or Path(os.environ["LOCALAPPDATA"]) / "SCP-A1-Source" / "run" / "game"
+    game = (args.game or Path(os.environ["LOCALAPPDATA"]) / "SCP-A1-Source" / "run" / "game").resolve()
+    if args.steam_dir and not args.launch:
+        parser.error("--steam-dir 需要与 --launch 一起使用")
+    if args.launch and (game.name.casefold(), game.parent.name.casefold()) != ('game', 'run'):
+        parser.error("自动启动时工作副本的路径应以 run\\game 结尾")
     output = args.out.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         parser.error("请选择新的或空的录制目录")
@@ -136,9 +145,16 @@ def main():
     recorder.prepare()
     process = None
     token = None
+    launcher = None
     try:
         print("录制器已就绪，正在等游戏窗口。", flush=True)
-        process = wait_for_game((game / "SCP-A1.exe").resolve(), args.timeout)
+        if args.launch:
+            entry = Path(__file__).resolve().parents[1] / "runner" / "__main__.py"
+            command = [sys.executable, str(entry), "--work", str(game.parent.parent)]
+            if args.steam_dir:
+                command.extend(["--game", str(args.steam_dir.resolve())])
+            launcher = subprocess.Popen(command)
+        process = wait_for_game((game / "SCP-A1.exe").resolve(), args.timeout, launcher)
         recorder.attach(process, timeout=args.timeout)
         try:
             while process.poll() is None:
@@ -154,7 +170,12 @@ def main():
             if process is not None:
                 process.close()
     print(json.dumps(metadata, ensure_ascii=False, indent=2))
-    return 1 if metadata.get("error") else 0
+    if launcher is not None:
+        # A first reference take still has a mandatory independent replay.
+        runner_status = launcher.wait()
+        if runner_status:
+            return runner_status
+    return 1 if metadata.get("error") or (args.launch and not metadata.get("clip")) else 0
 
 
 if __name__ == "__main__":
