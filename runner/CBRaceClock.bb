@@ -1,0 +1,122 @@
+; Wall clock from the first active gameplay frame to the original A1 assignment.
+; The engine still handles the ending, UI and every action. No timer is drawn.
+Global CBRaceArmed%, CBRaceStarted%, CBRaceStartMs%, CBRaceRoom$
+Global CBOneLifeViolation$
+Global CBFrameLimit%, CBFrameStride%, CBFrameTicks%, CBFrameNumber%
+
+Function CBClockStamp(kind$, nativeMs%)
+	Local f%=OpenFile("CB-clock.tsv")
+	If f=0 Then Return
+	SeekFile f,FileSize("CB-clock.tsv")
+	WriteLine f,kind+Chr(9)+RandomSeed+Chr(9)+Str(nativeMs)
+	CloseFile f
+End Function
+
+Function CBRecordPixels()
+	If CBFrameLimit=0 Or CBRaceStarted=False Or MainMenuOpen Then Return
+	CBFrameTicks=CBFrameTicks+1
+	If ((CBFrameTicks-1) Mod CBFrameStride)<>0 Then Return
+	Local ts%=MilliSecs(), name$="CB-frames\f"+Right("000000"+Str(CBFrameNumber),6)+".bmp"
+	If SaveBuffer(BackBuffer(),name) Then
+		Local f%=OpenFile("CB-frames\frames.tsv")
+		If f<>0 Then
+			SeekFile f,FileSize("CB-frames\frames.tsv")
+			WriteLine f,Str(CBFrameNumber)+Chr(9)+Str(ts)+Chr(9)+Str(CBSequence)
+			CloseFile f
+		EndIf
+	EndIf
+	CBFrameNumber=CBFrameNumber+1
+	If CBFrameNumber>=CBFrameLimit Then CBFrameLimit=0
+End Function
+
+Function CBRaceArm()
+	CBRaceArmed=True
+	CBRaceStarted=False
+	CBRaceRoom=""
+	Local ck%=WriteFile("CB-clock.tsv")
+	If ck<>0 Then
+		WriteLine ck,"event"+Chr(9)+"seed"+Chr(9)+"winmm_ms"
+		CloseFile ck
+	EndIf
+	CBFrameLimit=0
+	CBFrameTicks=0
+	CBFrameNumber=0
+	If FileType("CB-frame-capture.txt")=1 Then
+		Local cfg%=ReadFile("CB-frame-capture.txt")
+		If cfg<>0 Then
+			CBFrameLimit=Max(0,Min(36000,Int(ReadLine(cfg))))
+			CBFrameStride=Max(1,Int(ReadLine(cfg)))
+			CloseFile cfg
+		EndIf
+		If CBFrameLimit>0 Then
+			If FileType("CB-frames")=0 Then CreateDir "CB-frames"
+			Local idx%=WriteFile("CB-frames\frames.tsv")
+			If idx<>0 Then
+				WriteLine idx,"frame"+Chr(9)+"winmm_ms"+Chr(9)+"sample"
+				CloseFile idx
+			EndIf
+		EndIf
+	EndIf
+	Local f%=WriteFile("CB-race.tsv")
+	If f<>0 Then
+		WriteLine f,"event"+Chr(9)+"wall_ms"+Chr(9)+"seed"+Chr(9)+"value"
+		CloseFile f
+	EndIf
+    If CBOneLifeViolation<>"" Then
+        CBRaceRecord("invalid",0,CBOneLifeViolation)
+        CBRaceArmed=False
+    EndIf
+End Function
+
+Function CBRaceRecord(kind$, ms%, value$)
+	Local f%=OpenFile("CB-race.tsv")
+	If f=0 Then Return
+	SeekFile f,FileSize("CB-race.tsv")
+	WriteLine f,kind+Chr(9)+Str(ms)+Chr(9)+RandomSeed+Chr(9)+value
+	CloseFile f
+End Function
+
+Function CBRaceFrame()
+	If CBRaceArmed=False Or PlayerRoom=Null Then Return
+    If CBRaceStarted And KillTimer<0 And SelectedEnding<>"A1" Then
+        CBOneLifeReject("death")
+        Return
+    EndIf
+	If IntroEnabled Or SelectedDifficulty<>difficulties(SAFE) Or UsedConsole Or Contained106 Or GodMode Or NoClip Or InfiniteStamina Then
+		CBRaceRecord("invalid",0,"settings or state changed")
+		CBRaceArmed=False
+		Return
+	EndIf
+	If CBRaceStarted=False Then
+		If Playable=False Or MenuOpen Or InvOpen Then Return
+		If PlayerRoom\RoomTemplate\Name<>"start" Then CBRaceArmed=False : Return
+		CBRaceStarted=True
+		CBRaceStartMs=MilliSecs()
+		CBClockStamp("start",CBRaceStartMs)
+		CBRaceRecord("start",0,PlayerRoom\RoomTemplate\Name)
+	EndIf
+	If PlayerRoom\RoomTemplate\Name<>CBRaceRoom Then
+		CBRaceRoom=PlayerRoom\RoomTemplate\Name
+		CBRaceRecord("room",MilliSecs()-CBRaceStartMs,CBRaceRoom)
+	EndIf
+End Function
+
+Function CBRaceA1()
+	If CBRaceStarted And CBRaceArmed And SelectedEnding="A1" And Contained106=False Then
+		Local endMs%=MilliSecs()
+		CBClockStamp("finish",endMs)
+		CBRaceRecord("finish",endMs-CBRaceStartMs,"A1")
+		CBRaceArmed=False
+	EndIf
+End Function
+
+Function CBOneLifeReject(action$)
+    If CBOneLifeViolation="" Then CBOneLifeViolation=action
+    If CBRaceArmed Then CBRaceRecord("invalid",0,CBOneLifeViolation)
+    CBRaceArmed=False
+End Function
+
+Function CBOneLifeSaveKey%()
+    If KeyHit(KEY_SAVE) Then CBOneLifeReject("save key")
+    Return False
+End Function

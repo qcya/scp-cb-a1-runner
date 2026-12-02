@@ -1,0 +1,191 @@
+{
+  "settings": {
+    "version": "1.3.11",
+    "difficulty": "Safe",
+    "intro": false,
+    "aggressiveNPCs": false
+  },
+  "metric": "Room boundaries crossed; excludes within-room travel, cycles, waiting and Gate A surface.",
+  "limit": 8192,
+  "seedsWithDistinctHashes": 8192,
+  "matched": 27,
+  "blockedTransit": [
+    "room049",
+    "room860",
+    "room2tunnel",
+    "room3storage",
+    "room2servers",
+    "lockroom2",
+    "lockroom3",
+    "room2gw",
+    "room2gw_b",
+    "room3gw",
+    "room2tesla",
+    "room2tesla_lcz",
+    "room2tesla_hcz"
+  ],
+  "ranked": [
+    {
+      "seed": "QCYA11101001016",
+      "seedNumber": 633803,
+      "crossings": 73,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10000011110",
+      "seedNumber": 540331,
+      "crossings": 82,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00111000015",
+      "seedNumber": 615291,
+      "crossings": 95,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00010110012",
+      "seedNumber": 566331,
+      "crossings": 97,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10110000003",
+      "seedNumber": 574059,
+      "crossings": 100,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00011111001",
+      "seedNumber": 544059,
+      "crossings": 102,
+      "has008": true
+    },
+    {
+      "seed": "QCYA01110100006",
+      "seedNumber": 622683,
+      "crossings": 102,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10101101001",
+      "seedNumber": 543211,
+      "crossings": 108,
+      "has008": true
+    },
+    {
+      "seed": "QCYA01011101101",
+      "seedNumber": 547099,
+      "crossings": 109,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00011000111",
+      "seedNumber": 553787,
+      "crossings": 110,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00101101014",
+      "seedNumber": 600571,
+      "crossings": 114,
+      "has008": true
+    },
+    {
+      "seed": "QCYA01101100107",
+      "seedNumber": 643547,
+      "crossings": 114,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10101101004",
+      "seedNumber": 592363,
+      "crossings": 115,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10011010114",
+      "seedNumber": 603947,
+      "crossings": 118,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10101000002",
+      "seedNumber": 558059,
+      "crossings": 120,
+      "has008": true
+    },
+    {
+      "seed": "QCYA11100010106",
+      "seedNumber": 628427,
+      "crossings": 120,
+      "has008": true
+    },
+    {
+      "seed": "QCYA01010001107",
+      "seedNumber": 645659,
+      "crossings": 121,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10110011010",
+      "seedNumber": 536171,
+      "crossings": 125,
+      "has008": true
+    },
+    {
+      "seed": "QCYA11001101011",
+      "seedNumber": 551307,
+      "crossings": 130,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00101011000",
+      "seedNumber": 528379,
+      "crossings": 134,
+      "has008": true
+    },
+    {
+      "seed": "QCYA01110111112",
+      "seedNumber": 572507,
+      "crossings": 137,
+      "has008": true
+    },
+    {
+      "seed": "QCYA11111011014",
+      "seedNumber": 601931,
+      "crossings": 137,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00000101105",
+      "seedNumber": 612539,
+      "crossings": 142,
+      "has008": true
+    },
+    {
+      "seed": "QCYA11111001104",
+      "seedNumber": 596811,
+      "crossings": 158,
+      "has008": true
+    },
+    {
+      "seed": "QCYA00110000106",
+      "seedNumber": 627323,
+      "crossings": 170,
+      "has008": true
+    },
+    {
+      "seed": "QCYA01010001007",
+      "seedNumber": 641563,
+      "crossings": 172,
+      "has008": true
+    },
+    {
+      "seed": "QCYA10010101117",
+      "seedNumber": 653355,
+      "crossings": 197,
+      "has008": true
+    }
+  ]
+}

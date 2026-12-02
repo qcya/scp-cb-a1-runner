@@ -1,0 +1,45 @@
+
+def write_sources(destination):
+    destination.mkdir(parents=True, exist_ok=True)
+    for name, contents in FILES.items():
+        file = destination / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(contents.encode("utf-8"))
+
+
+def launch():
+    if sys.version_info < (3, 10):
+        raise RuntimeError("需要 Python 3.10 或更高版本")
+    args_parser = argparse.ArgumentParser(add_help=False)
+    args_parser.add_argument("--export", type=Path)
+    args_parser.add_argument("--work", type=Path)
+    args, _ = args_parser.parse_known_args()
+    if args.export is not None:
+        args.export.mkdir(parents=True, exist_ok=True)
+        if any(args.export.iterdir()):
+            raise ValueError("请选择空目录导出源码")
+        write_sources(args.export)
+        print(args.export.resolve())
+        return 0
+    work = args.work or Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "SCP-A1-Source"
+    version = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:20]
+    destination = work / "source" / version
+    if not destination.is_dir():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+            stage = Path(temporary) / "new"
+            write_sources(stage)
+            try:
+                stage.rename(destination)
+            except OSError:
+                if not destination.is_dir():
+                    raise
+    return subprocess.call([sys.executable, str(destination / "__main__.py"), *sys.argv[1:]])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(launch())
+    except (OSError, ValueError, RuntimeError) as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(2)

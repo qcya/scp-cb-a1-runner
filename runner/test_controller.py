@@ -1,0 +1,353 @@
+"""Regression checks for observation, path choice and interrupted attempts."""
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch as mockpatch
+
+import ctypes as ct
+from ctypes import wintypes
+from win_input import WinInput
+from controller import Pilot, RefinementMiss
+from navigation import Graph, State, rows
+from patch_telemetry import patch
+
+
+def fixture(door_open, key=''):
+    record=[
+        ['sample','52','TEST','1'],
+        ['player','0','0.3','0','0','0','3','start','0','.9','0'],
+        ['status','80','500','0','','0','','1','0','0','0','0','0','1','0','0','0.1','0'],
+        ['closest','0','0','0'],
+        ['door','21','1','.2','0',str(int(door_open)),'0','0','2','0','3','0'],
+        ['visible','1'],['npc','1','1','0','0','0','0','1']]
+    if key:
+        record.append(['inv','4',key])
+    return State(record+[['end','52']])
+
+
+class Checks(unittest.TestCase):
+    def test_normal_pilot_aim_records_one_switch_after_native_yaw_stalls(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io.look_probe, io.buttons, io.held = False, None, set(), set()
+        io.look = Mock()
+        io.frame_timeout = 0
+        record = Mock()
+        pilot = Pilot(io, None, None, record)
+        state = SimpleNamespace(eye=(0,.6,0), yaw=0, pitch=0, sens=0, invert=False,
+                                playable=True, menu=False, inv_open=False, ending='', kill=0)
+        with mockpatch('win_input.time.monotonic', side_effect=[i*.3 for i in range(8)]):
+            for seq in range(8):
+                state.sequence = seq
+                pilot.aim(state, (1,.6,0))
+        self.assertEqual(io.look.call_count, 8)
+        self.assertTrue(io.use_cursor_steps)
+        record.assert_called_once_with('mouse_transport', method='GetCursorPos/SetCursorPos', sequence=5)
+
+    def test_mouselook_falls_back_only_after_fresh_unresponsive_game_frames(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io.look_probe, io.buttons, io.held = False, None, set(), set()
+        with mockpatch('win_input.time.monotonic', return_value=0):
+            self.assertFalse(io.observe_look(8, 120, 0, 45, 0, True))
+        with mockpatch('win_input.time.monotonic', return_value=4):
+            for _ in range(20):
+                self.assertFalse(io.observe_look(8, 120, 0, 45, 0, True))
+            for seq in range(9,15):
+                self.assertFalse(io.observe_look(seq, 120, 0, 45, 0, True))
+        with mockpatch('win_input.time.monotonic', side_effect=(4.22, 4.44, 4.66, 4.88)):
+            self.assertFalse(io.observe_look(15, 120, 0, 45, 0, True))
+            self.assertFalse(io.observe_look(16, 120, 0, 45, 0, True))
+            self.assertTrue(io.observe_look(17, 120, 0, 45, 0, True))
+            self.assertFalse(io.observe_look(18, 120, 0, 45, 0, True))
+        self.assertTrue(io.use_cursor_steps)
+
+    def test_responsive_motion_inventory_and_pointer_reset_mouselook_observation(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io.look_probe, io.buttons, io.held = False, None, set(), set()
+        with mockpatch('win_input.time.monotonic', side_effect=range(200)):
+            for seq in range(20):
+                self.assertFalse(io.observe_look(seq, (178 + seq) % 360, 0, -35, 0, True))
+            for valid, held, buttons in ((False,set(),set()), (True,{'f8'},set()), (True,set(),{'left'})):
+                io.held, io.buttons = held, buttons
+                for seq in range(20,40):
+                    self.assertFalse(io.observe_look(seq, 120, 0, 40, 0, valid))
+                self.assertIsNone(io.look_probe)
+
+    def test_wrong_way_cursor_yaw_from_native_take_reverses_only_horizontal_steps(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io.look_probe, io.buttons, io.held = True, None, set(), set()
+        # Observed initial yaw in the Steam reference run, four native ticks apart.
+        headings = (162,157.0802,143.7431,130.32118,114.04262,95.94796,73.18671)
+        with mockpatch('win_input.time.monotonic', side_effect=[i*.2 for i in range(7)]):
+            changes = [io.observe_look(i,a,0,-95,0,True) for i,a in enumerate(headings)]
+        self.assertEqual(changes, [False]*6 + ['yaw'])
+        self.assertEqual((io.cursor_x_sign,io.cursor_y_sign), (-1,1))
+
+    def test_inverted_pitch_does_not_flip_when_already_turning_toward_target(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io.look_probe, io.buttons, io.held = True,None,set(),set()
+        with mockpatch('win_input.time.monotonic', side_effect=[i*.2 for i in range(9)]):
+            for i in range(9):
+                self.assertFalse(io.observe_look(i,0,-i*5,0,45,True,invert_y=True))
+        self.assertEqual(io.cursor_y_sign,1)
+
+    def test_cursor_mouselook_reads_physical_position_for_every_step(self):
+        io = WinInput.__new__(WinInput)
+        io.use_cursor_steps, io._ready, io.u = True, Mock(), Mock()
+        positions = iter([(-480,200),(-500,210)])
+        def point(out):
+            value = ct.cast(out,ct.POINTER(wintypes.POINT)).contents
+            value.x, value.y = next(positions)
+            return True
+        io.u.GetCursorPos.side_effect = point
+        io.mouse_move(13,-2)
+        io.mouse_move(8,3)
+        self.assertEqual([c.args for c in io.u.SetCursorPos.call_args_list], [(-467,198),(-492,213)])
+        io.u.SendInput.assert_not_called()
+
+    def test_back_out_while_watching_173_across_testroom_doorframe(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.aim = Mock(return_value=(0, 0))
+        # Native tick 5083, one update before the fatal turn through the jamb.
+        state = SimpleNamespace(room='room2testroom2', inv={'key2'}, crouch=False,
+                                pos=(38.49651, .302, 125.87736), yaw=-166.37,
+                                npcs=[(1, (38.82475, .321, 124.75), 0, 0, False)])
+        pilot.walk(state, (37.5, .18, 127.0625))
+        pilot.aim.assert_called_once_with(state, (38.82475, .821, 124.75))
+        pilot.io.set_keys.assert_called_once_with(['back', 'right'])
+        pilot.io.tap.assert_not_called()
+
+    def test_blink_before_opening_the_testroom_reader(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        door = SimpleNamespace(pos=(37.5, 0, 127.0625), card=1, open=False)
+        state = SimpleNamespace(room='room2testroom2', roomdoors={0: 7}, doors={7: door},
+                                inv={'key1'}, blink=222, npcs=[], pos=(37.0, .3, 127.7),
+                                eye=(37, .9, 127.7), buttons={7: {3: (36.9, .7, 127.16)}})
+        self.assertFalse(pilot.button(state, 7))
+        pilot.io.tap.assert_called_once_with('blink')
+        self.assertTrue(pilot.remember['testroom_blink'])
+
+    def test_door_uses_button_on_players_side_of_the_panel(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.walk = Mock()
+        door = SimpleNamespace(pos=(38.5, 0.0, 126.0), open=False, card=0)
+        state = SimpleNamespace(pos=(38.25525, .302, 126.64834),
+                                eye=(38.25525, .9, 126.64834), doors={7: door},
+                                buttons={7: {3: (38.6, .7, 126.6), 4: (38.4, .7, 125.4)}},
+                                closest_door=6)
+        self.assertFalse(pilot.button(state, 7))
+        state_arg, standing_position, sprint = pilot.walk.call_args.args
+        self.assertIs(state_arg, state)
+        self.assertFalse(sprint)
+        self.assertAlmostEqual(standing_position[0], 38.12)
+        self.assertAlmostEqual(standing_position[2], 125.4)
+
+    def test_upper_landing_faces_the_open_door_before_crossing_the_trigger(self):
+        origin = (32.0, 0.0, 136.0)
+        pilot = Pilot(Mock(frame_timeout=0), None, SimpleNamespace(rooms={3: ('start', origin)}), None)
+        pilot.walk = Mock()
+        state = SimpleNamespace(pos=(37.7135, 1.802, 137.21875), room_id=3,
+                                doors={7: SimpleNamespace(open=True, swing=180)}, roomdoors={5: 7})
+        self.assertTrue(pilot.wait_for_start_scene(state))
+        pilot.walk.assert_called_with(state, (38.0, 1.802, 136.25), sprint=False)
+        state.pos = (37.9, 1.802, 136.39)
+        self.assertTrue(pilot.wait_for_start_scene(state))
+        pilot.walk.assert_called_with(state, (37.16, 1.802, 136.25), sprint=False)
+        state.pos = (37.487408, 1.802, 136.33797)
+        self.assertTrue(pilot.wait_for_start_scene(state))
+        self.assertTrue(pilot.remember['waiting_for_guard'])
+        self.assertEqual(pilot.walk.call_count, 2)
+
+    def test_wait_on_173_landing_until_real_exit_closes(self):
+        io = Mock(frame_timeout=0)
+        g = SimpleNamespace(rooms={3: ('start', (72, 0, 136))})
+        p = Pilot(io, None, g, None)
+        d = SimpleNamespace(open=True, swing=180)
+        s = SimpleNamespace(pos=(82.5, 1.8, 138), doors={5:d}, roomdoors={5:5}, room_id=3)
+        self.assertFalse(p.wait_for_start_scene(s))
+        s.pos = (77.4, 1.8, 136.25)
+        self.assertTrue(p.wait_for_start_scene(s))
+        s.pos = (77.55, 1.8, 136.25)
+        d.open = False
+        d.swing = 40
+        self.assertTrue(p.wait_for_start_scene(s))
+        d.swing = 0
+        self.assertFalse(p.wait_for_start_scene(s))
+        d.open = True
+        self.assertFalse(p.wait_for_start_scene(s))
+
+    def test_lock(self):
+        g=Graph([['graph','1','TEST'],['room','3','start','0','0','0'],
+                 ['room','4','exit','2','0','0'],['way','1','3','0','0','0','0','2'],
+                 ['way','2','3','21','1','0','0','3'],['way','3','4','0','2','0','0'],
+                 ['end','1']])
+        self.assertEqual(g.path(fixture(False),(2,0,0),4,set()),[])
+        self.assertEqual(g.path(fixture(False,'key2'),(2,0,0),4,set()),[1,2,3])
+        self.assertEqual(g.path(fixture(True),(2,0,0),4,set()),[1,2,3])
+        self.assertEqual(g.path(fixture(True),(2,0,0),4,{2}),[])
+        self.assertEqual(fixture(False).npcs[0][-1],True)
+
+    def test_refinement_miss_requires_two_confirmed_draws(self):
+        p=Pilot(None,None,None,None)
+        p.phase='collect'
+        p.pickup=lambda *a: False
+        state=SimpleNamespace(targets={'input':((0,0,0),),'output':((10,0,0),)},inv={},items={
+            1:('mastercard',(10,0,0)), 2:('mastercard',(10.1,0,0)),
+            3:('supergasmask',(10,.2,0)), 4:('key6',(100,0,0))},room_id=1)
+        with self.assertRaises(RefinementMiss):
+            p.refine(state,omni=True)
+        del state.items[2]
+        self.assertFalse(p.refine(state,omni=True))
+        state.items[2]=('key6',(10,0,0))
+        self.assertFalse(p.refine(state,omni=True))
+        state.inv={'key6':1,'supergasmask':2}
+        state.mask=2
+        self.assertTrue(p.refine(state,omni=True))
+
+    def test_surface_finishes_only_after_engine_event(self):
+        class IO:
+            def set_keys(self, keys):
+                self.keys = list(keys)
+
+        io = IO()
+        pilot = Pilot(io, None, None, None)
+        movement = []
+        pilot.walk = lambda state, target, sprint: movement.append((target,sprint))
+        # Gate A's final authored marker from the native map is 7.69 units
+        # from the CI tunnel pivot. The ending sequence arms below 7.0.
+        state = SimpleNamespace(room='gatea',room_id=9,pos=(0,.30,7.69),
+                                targets={'tunnel':((0,0,0),0,0,False,999)},
+                                events={'gatea':(500,0,1)})
+        self.assertFalse(pilot.step(state,{'goal':'gate_a'}))
+        self.assertEqual(pilot.allowed_rooms,{9})
+        self.assertEqual(movement,[((0,0,0),False)])
+        state.events['gatea']=(600,0,2)
+        self.assertFalse(pilot.step(state,{'goal':'gate_a'}))
+        self.assertEqual(io.keys,[])
+
+    def test_casefold_and_exact_cell_for_duplicate_rooms(self):
+        graph=Graph([['graph','1','test'],['room','2','room2ctunnel','40','0','72'],
+                     ['room','3','room2ctunnel','80','0','72'],['end','1']])
+        self.assertEqual(graph.room({'room':'room2Ctunnel','gx':5,'gy':9}),2)
+        with self.assertRaises(ValueError):
+            graph.room({'room':'room2Ctunnel','gx':6,'gy':9})
+
+    def test_inventory_uses_each_open_menu_observation_once(self):
+        io = Mock(frame_timeout=0)
+        io.inventory_slot.return_value = (210, 120)
+        io.cursor_visible.return_value = True
+        pilot = Pilot(io, None, None, None)
+        state = SimpleNamespace(inv={'key2': 3}, inv_open=True, selected='')
+        with mockpatch('controller.time.monotonic', return_value=100):
+            self.assertFalse(pilot.equip(state, 'key2'))
+        self.assertEqual(io.click.call_count, 1)
+        # A world hit already inside the stock 800 ms window let the first
+        # click close the menu and select the card. Never click the world again.
+        state.inv_open, state.selected = False, 'key2'
+        with mockpatch('controller.time.monotonic', return_value=100.5):
+            self.assertTrue(pilot.equip(state, 'key2'))
+        self.assertEqual(io.click.call_count, 1)
+
+    def test_slow_game_waits_for_native_double_click_window_to_expire(self):
+        io = Mock(frame_timeout=0)
+        io.inventory_slot.return_value = (210, 120)
+        io.cursor_visible.return_value = True
+        io.last_left_down = 0
+        pilot = Pilot(io, None, None, None)
+        state = SimpleNamespace(inv={'key2': 3}, inv_open=True, selected='', last_hit_age_ms=90)
+        with mockpatch('controller.time.monotonic', return_value=900):
+            self.assertFalse(pilot.equip(state, 'key2', drop=True))
+        io.mouse_down.assert_not_called()
+        state.last_hit_age_ms = 900
+        with mockpatch('controller.time.monotonic', return_value=901):
+            self.assertFalse(pilot.equip(state, 'key2', drop=True))
+        io.mouse_down.assert_called_once()
+
+    def test_914_drop_waits_for_global_double_click_window(self):
+        io = Mock(frame_timeout=0)
+        io.inventory_slot.return_value = (210, 120)
+        io.cursor_visible.return_value = True
+        io.last_left_down = 100
+        pilot = Pilot(io, None, None, None)
+        state = SimpleNamespace(inv={'key2': 3}, inv_open=True, selected='')
+        with mockpatch('controller.time.monotonic', return_value=100.6):
+            self.assertFalse(pilot.equip(state, 'key2', drop=True))
+        io.mouse_down.assert_not_called()
+        with mockpatch('controller.time.monotonic', return_value=101.1):
+            self.assertFalse(pilot.equip(state, 'key2', drop=True))
+        io.mouse_down.assert_called_once()
+        io.mouse_up.assert_called_once()
+
+    def test_closed_lift_on_other_floor_uses_navigation(self):
+        io = Mock(frame_timeout=0)
+        pilot = Pilot(io, None, None, None)
+        pilot.button, pilot.go = Mock(), Mock()
+        door = SimpleNamespace(pos=(12, 0, 1), open=False, elevator=1)
+        state = SimpleNamespace(pos=(4, .3, 1),room_id=5, roomdoors={1: 11},
+                                doors={11: door}, targets={'lift1': ((13,0,1),0,0,False)})
+        pilot.lift(state, 1)
+        pilot.button.assert_not_called()
+        pilot.go.assert_called_once_with(state, door.pos, 5, .8)
+
+    def test_drag_respects_inverted_mouse_for_stock_008(self):
+        for invert, movement in ((0,90),(1,-90)):
+            io = Mock(frame_timeout=0)
+            io.frame_reader = None
+            pilot = Pilot(io, None, None, None)
+            pilot.aim = Mock(return_value=(0, 0))
+            at = (1, .8, 1)
+            state = SimpleNamespace(eye=at,invert=invert,targets={'lid':(at,0,0,True,1)})
+            with mockpatch('controller.time.sleep'):
+                pilot.manipulate(state, 'lid', 'y', 1)
+            io.look.assert_called_once_with(0, movement, .20)
+
+    def test_049_uses_other_car_after_real_ambush(self):
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.lift = Mock()
+        pilot.remember['descent_lift'] = 2
+        pos = (10,-13,10)
+        state = SimpleNamespace(pos=(10,-13,13), inv={'key4':3}, npcs=[],
+            targets={'lift1':((30,-13,30),), 'lift3':(pos,),
+                     'powerfeed':(None,-80), 'generator':(None,80)})
+        self.assertFalse(pilot.basement(state, 1, (0,0,0)))
+        pilot.lift.assert_called_with(state,3)
+        state.npcs = [(10,pos,2,0,False)]
+        self.assertFalse(pilot.basement(state, 1, (0,0,0)))
+        pilot.lift.assert_called_with(state,1)
+        state.npcs = []
+        self.assertFalse(pilot.basement(state, 1, (0,0,0)))
+        pilot.lift.assert_called_with(state,1)
+
+    def test_out_of_range_elevator_uses_reported_target(self):
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.go = Mock()
+        p = (30,-13,30)
+        state = SimpleNamespace(room_id=5,roomdoors={1:11},doors={},targets={'lift1':(p,)})
+        pilot.lift(state,1)
+        pilot.go.assert_called_once_with(state,p,5)
+
+    def test_partial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'CB-telemetry.tsv'
+            for data in ('sample\t1\n','sample\t1\nend\t2\n','sample\t1\nend\t1'):
+                path.write_text(data)
+                self.assertIsNone(rows(path,'sample'))
+            path.write_text('sample\t1\nend\t1\n')
+            self.assertEqual(len(rows(path,'sample')),2)
+
+    def test_patcher(self):
+        raw=('Global VersionNumber$ = "1.3.11"\r\nInclude "UpdateEvents.bb"\r\n'
+             '\t\tRenderWorld2()\r\n').encode('ascii')
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            (root/'Main.bb').write_bytes(raw)
+            patch(root)
+            expected=(root/'Main.bb').read_bytes()
+            patch(root)
+            self.assertEqual((root/'Main.bb').read_bytes(),expected)
+            self.assertEqual(expected.count(b'CBSnapshot()'),1)
+            self.assertEqual(expected.count(b'\r\n'),5)
+
+
+if __name__=='__main__':
+    unittest.main()

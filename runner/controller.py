@@ -1,0 +1,800 @@
+"""Drive a running SCP-CB 1.3.11 filming build with real Windows inputs."""
+import argparse
+import ctypes
+import configparser
+import json
+import math
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+from navigation import Graph, State, flat, metric, rows
+from win_input import WinInput
+
+
+def clamp(value, lower, upper):
+    return min(upper,max(lower,value))
+
+
+class RefinementMiss(Exception):
+    """Both real access cards became Mastercards on Very Fine."""
+
+
+class Pilot:
+    def __init__(self, io, game, graph, write):
+        self.io,self.game,self.graph,self.write = io,game,graph,write
+        self.route,self.route_key,self.blocked = deque(),None,{}
+        self.stationary_at,self.stationary_since,self.last_click = None,time.monotonic(),0
+        self.detail = ''
+        self.phase = ''
+        self.remember = {}
+        self.stage_time = time.monotonic()
+        self.last_path_at = 0
+        self.stall_window = max(4.6, getattr(io, "frame_timeout", 0)*4)
+        self.last_stand = 0
+        self.last_blink = 0
+        self.allowed_rooms = None
+        self.leg = None
+        self.intent_target = None
+
+    def stop(self):
+        self.io.set_keys([])
+
+    def reset(self):
+        self.route.clear()
+        self.route_key=None
+        self.blocked.clear()
+        self.phase=''
+        self.remember={}
+        self.allowed_rooms=None
+        self.leg=None
+        self.intent_target=None
+        self.stationary_at=None
+        self.stage_time=time.monotonic()
+
+    def aim(self,s,p,level=False):
+        dx,dz = p[0]-s.eye[0],p[2]-s.eye[2]
+        yaw=math.degrees(math.atan2(-dx,dz))
+        pitch=0.0 if level else clamp(-math.degrees(math.atan2(p[1]-s.eye[1],math.hypot(dx,dz))),-69,69)
+        dyaw=(yaw-s.yaw+180)%360-180
+        dpitch=pitch-s.pitch
+        gain=max(.08,(s.sens+.6)*.30)
+        mx=round(clamp(-.48*dyaw/gain,-95,95))
+        my=round(clamp(.48*dpitch/gain,-65,65))*(-1 if s.invert else 1)
+        if hasattr(s, 'sequence'):
+            gameplay = s.playable and not (s.menu or s.inv_open or s.ending or s.kill < 0)
+            change = self.io.observe_look(s.sequence,s.yaw,s.pitch,mx,my,gameplay,s.invert)
+            if change is True and self.write:
+                self.write('mouse_transport', method='GetCursorPos/SetCursorPos', sequence=s.sequence)
+            elif isinstance(change,str) and self.write:
+                self.write('mouse_axis', axis=change, sequence=s.sequence)
+        if mx or my:
+            if max(abs(mx),abs(my))>=9:
+                self.io.look(mx,my,duration=.070)
+            else:
+                self.io.mouse_move(mx,my)
+        return dyaw,dpitch
+
+    def walk(self,s,p,sprint=True):
+        if sprint and s.crouch and time.monotonic() - self.last_stand > .55:
+            # Stock crouch toggles and automatically disables sprint. A low
+            # pickup must not leave the rest of the route in crouch mode.
+            self.last_stand = time.monotonic()
+            self.io.tap('crouch')
+        # The test-room doorframe can hide the collider from the camera for
+        # one update while the player remains exposed to 173 at ground level.
+        # Keep facing it while backing out with the card, even across that seam.
+        leaving_test = s.room == 'room2testroom2' and 'key2' in s.inv
+        nearby=[(n,q) for n,q,state,idle,visible in s.npcs
+                if flat(s.pos,q)<6 and abs(q[1]-s.pos[1])<2.4 and not idle
+                and (visible or (leaving_test and n==1 and flat(s.pos,q)<3.5))]
+        statue=next((q for n,q in nearby if n==1),None)
+        if statue is not None:
+            # Keep the statue in view, independently choose a movement direction.
+            self.aim(s,(statue[0],statue[1]+.5,statue[2]))
+            wanted=math.degrees(math.atan2(s.pos[0]-p[0],p[2]-s.pos[2]))
+            angle=(wanted-s.yaw+180)%360-180
+            keys=[]
+            if abs(angle)<66:
+                keys.append('forward')
+            elif abs(angle)>114:
+                keys.append('back')
+            if 24<abs(angle)<156:
+                keys.append('left' if angle>0 else 'right')
+            self.io.set_keys(keys)
+            return
+        if any(n==9 for n,q in nearby):
+            # A lowered view avoids the face while following the waypoint heading.
+            sight=(p[0],s.eye[1]-1.25*flat(s.pos,p),p[2])
+            yaw,_=self.aim(s,sight)
+        else:
+            yaw,_=self.aim(s,p,True)
+        if 0<s.blink<95 and s.room!='room2testroom2' and not self.statue_in_sight(s) and time.monotonic()-self.last_blink>2.2:
+            self.last_blink=time.monotonic()
+            self.io.tap('blink')
+        keys=[]
+        if abs(yaw)<65:
+            keys.append('forward')
+            if sprint and abs(yaw)<22 and flat(s.pos,p)>.9 and s.stamina>12:
+                keys.append('sprint')
+        self.io.set_keys(keys)
+
+    def statue_in_sight(self,s):
+        return any(kind==1 and visible and not idle for kind,position,state,idle,visible in s.npcs)
+
+    def equip(self,s,item,drop=False):
+        if item not in s.inv:
+            return False
+        if not drop and s.selected==item and not s.inv_open:
+            return True
+        self.stop()
+        if time.monotonic()-self.last_click < .35:
+            return False
+        self.last_click=time.monotonic()
+        if not s.inv_open:
+            self.io.tap('inventory')
+            return False
+        x, y = self.io.inventory_slot(s.inv[item])
+        if not self.io.cursor_visible():
+            # The telemetry sample precedes DrawGUI and may be one frame behind.
+            return False
+        self.io.move_cursor(x, y, .11)
+        if not self.io.cursor_visible():
+            return False
+        if drop:
+            # DoubleClick uses the previous *global* MouseHit, even across
+            # inventory and world interactions. A drag needs a fresh single hit.
+            native_age = getattr(s, 'last_hit_age_ms', None)
+            age = (time.monotonic() - self.io.last_left_down) * 1000 if native_age is None else native_age
+            if age < 850:
+                return False
+            self.io.mouse_down()
+            try:
+                self.io.frames()
+                self.io.move_cursor(35, 35, .18)
+                self.io.frames()
+            finally:
+                self.io.mouse_up()
+        else:
+            # A first inventory click can already count as a stock double-click
+            # after any recent world hit. Send one click per observed open menu,
+            # allowing its next actual state to decide whether another is needed.
+            if s.selected != item:
+                self.io.click()
+        return False
+
+    def button(self,s,door_id,force=False):
+        d=s.doors.get(door_id)
+        if d is None:
+            return False
+        if d.open and not force:
+            return True
+        buttons=s.buttons.get(door_id,{})
+        if not buttons:
+            self.stop()
+            return False
+        # Prevent an external call button from being pressed from inside an elevator.
+        reachable=[(i,p) for i,p in buttons.items() if abs(p[1]-s.eye[1])<1.5]
+        if not reachable:
+            self.stop()
+            return False
+        # Stock buttons sit .6 units beside the door and .1 units out from
+        # its face. A button on the opposite face can be closer through a wall.
+        face = None
+        if not force and len(reachable) == 2:
+            p0, p1 = (p for _, p in reachable)
+            offsets = [abs(p0[i] - p1[i]) for i in (0, 2)]
+            axis = 0 if offsets[0] < offsets[1] else 2
+            if abs(min(offsets)-.2) < .015 and abs(max(offsets)-1.2) < .015:
+                side = s.pos[axis] - d.pos[axis]
+                on_opposite_faces = (p0[axis]-d.pos[axis]) * (p1[axis]-d.pos[axis]) < 0
+                if on_opposite_faces and abs(side) > .08:
+                    reachable = [(i,p) for i,p in reachable if side*(p[axis]-d.pos[axis])>0]
+                    face = axis
+        b,p=min(reachable,key=lambda pair:metric(s.eye,pair[1]))
+        stand = list(p)
+        if face is not None:
+            stand[face] += math.copysign(.28, p[face] - d.pos[face])
+        if (d.card and not force and s.room == 'room2testroom2' and door_id == s.roomdoors.get(0)
+                and 'key2' not in s.inv and not self.remember.get('testroom_blink')):
+            self.stop()
+            if s.blink < 0:
+                return False
+            if not self.statue_in_sight(s):
+                self.io.tap('blink')
+                self.last_blink = time.monotonic()
+                self.remember['testroom_blink'] = True
+                return False
+        if d.card and not force and not d.open:
+            tool=s.tool(d)
+            if tool is None:
+                self.stop()
+                return False
+            if not self.equip(s,tool):
+                return False
+        if s.closest_door==door_id and (not force or s.closest_button==b):
+            self.stop()
+            self.aim(s,p)
+            # A closed door gives a natural opportunity to blink early. The
+            # live line-of-sight observation overrides any rehearsal timing.
+            if not d.open and not force and 0<s.blink<210 and s.room!='room2testroom2' and not self.statue_in_sight(s) and time.monotonic()-self.last_blink>2.2:
+                self.last_blink=time.monotonic()
+                self.io.tap('blink')
+                return False
+            if s.blink<0:
+                return False
+            if time.monotonic()-self.last_click>.38:
+                self.last_click=time.monotonic()
+                self.io.click_target('button',self.game)
+            return False
+        if flat(s.pos,stand) > (.16 if face is not None else .32) or abs(p[1]-s.eye[1])>.80:
+            self.walk(s,stand,False)
+        else:
+            self.stop()
+            self.aim(s,p)
+        return False
+
+    def go(self,s,p,room,threshold=.48,visible=False):
+        self.intent_target = tuple(round(v,3) for v in p)
+        if flat(s.pos,p)<=threshold and abs(s.pos[1]-p[1])<1.05:
+            self.stop()
+            return True
+        if visible and flat(s.pos,p)<3.1 and abs(p[1]-s.pos[1])<1.12:
+            self.walk(s,p,False)
+            return False
+        key=(room,*(round(n,1) for n in p))
+        now=time.monotonic()
+        if self.stationary_at is None or metric(self.stationary_at,s.pos)>.18:
+            self.stationary_at,self.stationary_since=s.pos,now
+        self.blocked={i:t for i,t in self.blocked.items() if now<t}
+        if key!=self.route_key:
+            self.route_key=key
+            self.route.clear()
+            self.stationary_at,self.stationary_since=s.pos,now
+            self.last_path_at=0
+        if self.route:
+            w=self.graph.ways[self.route[0]]
+            d=s.doors.get(w.door)
+            if (d and not s.can_use(d)) or now-self.stationary_since>self.stall_window:
+                self.blocked[self.route[0]]=now+5
+                self.route.clear()
+                self.stationary_since=now
+                self.last_path_at=0
+        if not self.route and now-self.last_path_at>.6:
+            self.route=deque(self.graph.path(s,p,room,self.blocked,self.allowed_rooms))
+            self.last_path_at=now
+        while self.route:
+            w=self.graph.ways[self.route[0]]
+            d=s.doors.get(w.door)
+            start_door = d and d.open and s.room == 'start' and w.door == s.roomdoors.get(2)
+            if start_door and s.pos[0] <= d.pos[0]-.22 and abs(s.pos[2]-d.pos[2]) < .50:
+                self.route.popleft()
+                continue
+            if start_door and -.22 < s.pos[0] - d.pos[0] < 1.75:
+                # Opening in the start-room wall is only 0.75 units wide.
+                # Center the avatar laterally and cross perpendicular to the frame.
+                self.detail = 'aligning with containment doorway'
+                center = d.pos[2] - s.pos[2]
+                yaw, _ = self.aim(s, (s.pos[0]-2,s.eye[1],s.pos[2]), True)
+                if abs(yaw) > 28:
+                    self.stop()
+                elif abs(center) > .08:
+                    self.io.set_keys(['right' if center>0 else 'left'])
+                else:
+                    self.io.set_keys(['forward'])
+                return False
+            if d and not d.open and metric(s.pos,w.pos)<2.7:
+                self.detail='opening door '+str(w.door)
+                self.button(s,w.door)
+                return False
+            if flat(s.pos,w.pos)<.46 and abs(s.pos[1]-w.pos[1])<1.03:
+                self.route.popleft()
+                continue
+            self.walk(s,w.pos)
+            return False
+        # Small gaps at the exit of the NPC waypoint graph cover e.g. tabletops,
+        # individual switches and the last part of the exterior tunnel.
+        if s.room_id==room and (visible or metric(s.pos,p)<4.4):
+            self.walk(s,p,False)
+        else:
+            self.detail='no reachable waypoint; replanning'
+            self.stop()
+        return False
+
+    def target(self,s,label,threshold=.48):
+        v=s.targets.get(label)
+        if not v:
+            self.detail='waiting for '+label
+            self.stop()
+            return False
+        return self.go(s,v[0],s.room_id,threshold,v[3])
+
+    def pickup(self,s,name,room,anchor,also_needed=()):
+        if name in s.inv:
+            return True
+        options=[(i,p) for i,(n,p) in s.items.items() if n==name]
+        if not options:
+            self.detail='waiting for '+name
+            self.stop()
+            return False
+        i,p=min(options,key=lambda v:metric(v[1],anchor))
+        self.detail='picking up '+name
+        nearest_type=s.items.get(s.closest_item,('',None))[0]
+        if s.closest_item==i or (nearest_type in also_needed and nearest_type not in s.inv):
+            self.stop()
+            if time.monotonic()-self.last_click>.28:
+                self.last_click=time.monotonic()
+                self.io.click_target('item',self.game)
+        elif i in s.item_los and math.dist(s.eye,p)<1.12:
+            # The stock hand uses a cached 1.2-unit camera radius. Aim from
+            # across the desk and let its normal 700ms distance cache refresh.
+            self.stop()
+            self.aim(s,p)
+        elif self.go(s,p,room,.42,i in s.item_los):
+            self.aim(s,p)
+            if s.eye[1]-p[1]>.85 and not s.crouch:
+                self.io.tap('crouch')
+        return False
+
+    def manipulate(self,s,label,axis,direction,roll_range=None):
+        t=s.targets.get(label)
+        if not t:
+            self.stop()
+            return
+        p=t[0]
+        reach=.85 if label in ('key','dial') else .57
+        if (not t[3] or math.dist(s.eye,p)>reach) and not self.target(s,label,.23):
+            return
+        self.stop()
+        yaw,pitch=self.aim(s,p)
+        physical_direction = -direction if axis == 'y' and s.invert else direction
+        precision=1.25 if label in ('key','dial') else 2.5
+        if abs(yaw)>precision or abs(pitch)>precision:
+            return
+        if time.monotonic()-self.last_click<.27:
+            return
+        self.last_click=time.monotonic()
+        self.io.mouse_down()
+        try:
+            # Use a short, measured drag for the rotary switch. The game snaps it to
+            # one of five detents when the player releases the button.
+            time.sleep(.055)
+            if getattr(self.io, 'frame_reader', None):
+                # A lever accepts at most 30 degrees per simulation update.
+                # Hold it across genuine native samples and stop on sensed position.
+                current = self.io.frames()
+                if label != 'lid' and current.grab != t[4]:
+                    return
+                for _ in range(16):
+                    step = max(4, round(12/(s.sens+.6))) * physical_direction
+                    self.io.mouse_move(step if axis=='x' else 0, step if axis=='y' else 0)
+                    current = self.io.frames()
+                    observed = current.targets.get(label)
+                    if observed is None:
+                        break
+                    if label == 'dial':
+                        effective = observed[2] % 360
+                        if roll_range and roll_range[0] < effective < roll_range[1]:
+                            break
+                    elif label == 'key':
+                        if current.events.get('914',(0,))[0]>0:
+                            break
+                    elif label == 'lid':
+                        if current.events.get('008',(0,))[0]==2:
+                            break
+                    elif observed[1] * direction > 8:
+                        break
+                    if label != 'lid' and current.grab != t[4]:
+                        break
+                return
+            if label=='dial':
+                dx=direction*max(4,round(42/(2.5*(s.sens+.6))))
+                self.io.look(dx,0,.10)
+            else:
+                self.io.look(110*direction if axis=='x' else 0,90*physical_direction if axis=='y' else 0,.20)
+            time.sleep(.10)
+        finally:
+            self.io.mouse_up()
+
+    def refine(self, s, omni=False):
+        required = ('key1', 'key2', 'gasmask') if omni else ('key2', 'gasmask')
+        wanted = 'key6' if omni else 'key3'
+        if wanted in s.inv and 'supergasmask' in s.inv:
+            if s.mask != 2:
+                self.equip(s, 'supergasmask')
+                return False
+            return True
+        if 'input' not in s.targets:
+            return False
+        input_pos = s.targets['input'][0]
+        output_pos = s.targets['output'][0]
+        if not self.phase:
+            self.phase = 'deposit'
+        if self.phase == 'deposit':
+            remaining = next((name for name in required if name in s.inv), None)
+            if remaining:
+                if self.target(s, 'input', .27):
+                    self.equip(s, remaining, drop=True)
+                return False
+            # Validate the same horizontal test the original machine uses.
+            in_booth = {name for name, pos in s.items.values()
+                        if flat(pos, input_pos) < 180/256}
+            missing = set(required) - in_booth
+            if missing:
+                # If one floated past the booth after the drop, retrieve it and
+                # try again. Never attribute a misplaced card to a failed draw.
+                self.pickup(s, sorted(missing)[0], s.room_id, input_pos)
+                return False
+            self.phase = 'set'
+        if self.phase == 'set':
+            roll = s.targets['dial'][2] % 360
+            dial_ready = (263 < roll < 292) if omni else (294 < roll < 336)
+            if not dial_ready:
+                direction = -1 if not omni and 180 < roll <= 294 else 1
+                self.manipulate(s, 'dial', 'x', direction, (263,292) if omni else (294,336))
+                return False
+            self.phase = 'wind'
+        if self.phase == 'wind':
+            if s.events.get('914', (0,))[0] <= 0:
+                self.manipulate(s, 'key', 'x', 1)
+                return False
+            self.phase = 'running'
+        if self.phase == 'running':
+            if s.events.get('914', (0,))[0] > 0:
+                self.stop()
+                return False
+            self.phase = 'collect'
+        outputs = [name for name, pos in s.items.values() if flat(pos, output_pos) < .75]
+        if omni and wanted not in s.inv and wanted not in outputs:
+            if outputs.count('mastercard') >= 2 and 'supergasmask' in outputs:
+                raise RefinementMiss('Both cards became Mastercards on Very Fine')
+        for name in (wanted, 'supergasmask'):
+            if name not in s.inv:
+                self.pickup(s, name, s.room_id, output_pos, (wanted, 'supergasmask'))
+                return False
+        return False
+
+    def lift(self,s,slot):
+        label='lift'+str(slot)
+        d_id=s.roomdoors.get(slot)
+        d=s.doors.get(d_id)
+        center=s.targets.get(label)
+        if not center or not d_id:
+            self.stop()
+            return
+        if not d:
+            # Both basement endpoints are reported as room targets, but the
+            # door observer deliberately omits doors beyond 19 world units.
+            self.go(s,center[0],s.room_id)
+            return
+        # Call if on the opposite floor. If our car is open, enter before
+        # pressing its interior button. elevator=1 is the game's inside test.
+        if d.open and d.elevator!=1:
+            self.go(s,center[0],s.room_id,.22,center[3])
+        elif d.elevator==2:
+            self.stop()
+        elif metric(s.pos,d.pos)>2:
+            self.go(s,d.pos,s.room_id,.8)
+        else:
+            self.button(s,d_id,force=True)
+
+    def basement(self,s,room,anchor):
+        if s.pos[1]>-8:
+            if 'key4' in s.inv:
+                return True
+            choices=[i for i in (0,2) if 'lift'+str(i) in s.targets]
+            if choices:
+                descent = min(choices,key=lambda i:metric(s.pos,s.targets['lift'+str(i)][0]))
+                self.remember['descent_lift'] = descent
+                self.lift(s, descent)
+            return False
+        if 'generator' not in s.targets:
+            self.stop()
+        elif s.targets['generator'][1]<0:
+            self.manipulate(s,'generator','y',1)
+        elif 'key4' not in s.inv:
+            self.pickup(s,'key4',room,anchor)
+        elif s.targets['powerfeed'][1]>0:
+            self.manipulate(s,'powerfeed','y',-1)
+        else:
+            # When power is restored the first basement car approached opens
+            # with 049 inside. Approach the car we took down, then take the far
+            # car to emerge on the other side of the top floor's hand scanner.
+            bait = self.remember.get('descent_lift', 0) + 1
+            alternate = 4 - bait
+            if 'escape_lift' not in self.remember:
+                occupied = s.targets.get('lift' + str(bait))
+                if occupied and any(n == 10 and not idle and state == 2
+                                    and metric(pos, occupied[0]) < 2.6
+                                    for n, pos, state, idle, visible in s.npcs):
+                    self.remember['escape_lift'] = alternate
+            self.lift(s, self.remember.get('escape_lift', bait))
+        return False
+
+    def wait_for_start_scene(self, s):
+        if self.remember.get('start_scene_clear'):
+            return False
+        exit_door = s.doors.get(s.roomdoors.get(5))
+        if exit_door is None:
+            return False
+        if not exit_door.open and exit_door.swing <= 0:
+            # The alarm event has removed the guard and scientist and moved
+            # 173 away if the player stayed outside its 2.5-unit danger radius.
+            self.remember['start_scene_clear'] = True
+            self.stationary_at = None
+            return False
+        origin = self.graph.rooms[s.room_id][1]
+        x, y, z = (v - c for v, c in zip(s.pos, origin))
+        # 173_opt.rmesh's actual 173scene_activated trigger advances the
+        # scene by itself once entered. It is on the safe upper landing.
+        in_trigger = 4.75 < x < 5.5 and 1.46875 < y < 3 and -.75 < z < 1.25
+        if in_trigger:
+            self.remember['waiting_for_guard'] = True
+        if self.remember.get('waiting_for_guard'):
+            self.detail = 'waiting on the upper landing for the guard to leave'
+            self.stop()
+            return True
+        # The open doorway on this landing is centered at local (5.4375, .25).
+        # Its perpendicular neighbor is visible from across a solid wall.
+        if 5.5 <= x <= 6.5 and 1.46 < y < 2.1 and -.7 < z < 1.8:
+            aim_x, aim_z = (6.0, .25) if abs(z-.25) > .24 else (5.16, .25)
+            self.detail = 'aligning with the open door on the upper landing'
+            self.walk(s, (origin[0]+aim_x, s.pos[1], origin[2]+aim_z), sprint=False)
+            return True
+        return False
+
+    def step(self,s,stage):
+        goal=stage['goal']
+        if s.room == 'start' and self.wait_for_start_scene(s):
+            return False
+        if s.room=='gatea' and goal=='gate_a':
+            self.allowed_rooms={s.room_id}
+            finale = s.events.get('gatea',(0,0,0))[2]
+            tunnel = s.targets.get('tunnel')
+            if finale >= 2:
+                self.stop()
+            elif finale == 1 and tunnel and flat(s.pos,tunnel[0]) < 8.5 and abs(s.pos[1]-tunnel[0][1]) < 1:
+                # The last authored waypoint ends 7.69 units from the pivot.
+                # Walk another metre down the same open tunnel to cross the game's
+                # 7.0-unit trigger, then allow its scripted CI sequence to finish.
+                self.walk(s, tunnel[0], sprint=False)
+            else:
+                self.target(s,'tunnel',1.7)
+            return False
+        room=self.graph.room(stage)
+        anchor=self.graph.rooms[room][1]
+        if s.room_id!=room:
+            if self.leg is None:
+                self.leg=[]
+                for hop in stage['path']:
+                    rid=self.graph.room(hop)
+                    expected=(8*hop['gx'],0,8*hop['gy'])
+                    if flat(expected,self.graph.rooms[rid][1])>.5:
+                        raise ValueError(f"Live room layout differs from scan for {hop['room']} at {expected}")
+                    self.leg.append(rid)
+            if s.room_id not in self.leg:
+                raise ValueError(f"Unexpected room {s.room}: left planned corridor on {goal}")
+            current=self.leg.index(s.room_id)
+            if current+1>=len(self.leg):
+                raise ValueError('Room sequence ends before its requested destination')
+            next_room=self.leg[current+1]
+            self.allowed_rooms={s.room_id,next_room}
+            self.detail='travelling via '+self.graph.rooms[next_room][0]
+            self.go(s,self.graph.rooms[next_room][1],next_room)
+            return False
+        self.allowed_rooms={room}
+        if goal=='pickup_mask_key1':
+            return self.pickup(s,'gasmask',room,anchor,('key1',)) and self.pickup(s,'key1',room,anchor)
+        if goal in ('pickup_key2','pickup_key5','pickup_hand'):
+            return self.pickup(s,goal[7:],room,anchor)
+        if goal in ('refine_key2_mask','refine_omni_mask'):
+            self.detail='914 '+self.phase
+            return self.refine(s,omni=goal=='refine_omni_mask')
+        if goal=='pickup_key4':
+            return self.basement(s,room,anchor)
+        if goal=='release_lcz':
+            if s.events.get('room2sl',(0,0,1))[2]==0 and s.targets.get('lockdown',(None,1))[1]<0:
+                return True
+            self.manipulate(s,'lockdown','y',-1)
+        elif goal=='contain_008':
+            if s.events.get('008',(0,))[0]==2:
+                return True
+            self.manipulate(s,'lid','y',1)
+        elif goal in ('remote_on','remote_off'):
+            want=goal=='remote_on'
+            if bool(s.remote)==want:
+                if not want or s.events.get('gateaentrance',(0,0,0))[2]>0:
+                    return True
+                self.stop()
+            else:
+                self.manipulate(s,'remote','y',1 if want else -1)
+        elif goal=='speak_079':
+            if s.events.get('room079',(0,0))[1]>=1:
+                return True
+            self.target(s,'computer',1.15)
+        elif goal=='gate_a':
+            self.lift(s,0)
+        else:
+            raise ValueError('Unknown route goal '+goal)
+        return False
+
+
+def run(args):
+    plan=json.loads(args.route.read_text(encoding='utf-8'))
+    game=args.game.resolve()
+    if not plan.get('stages') or plan['stages'][-1]['goal']!='gate_a':
+        raise ValueError('Route must finish at gate_a')
+    args.log.parent.mkdir(parents=True,exist_ok=True)
+    path=game/'CB-telemetry.tsv'
+    slow_input=getattr(args,'slow_input',False)
+    frame_timeout=getattr(args,'frame_timeout',20.0) if slow_input else 0
+    if slow_input and frame_timeout<=0:
+        raise ValueError('Frame timeout must be positive')
+    fresh_age=max(2.0,frame_timeout)
+    input_release=max(.6,frame_timeout)
+    stale_after=max(args.stale,frame_timeout*3)
+    started=time.monotonic()
+    log=args.log.open('a',encoding='utf-8',buffering=1)
+    def record(kind,**data):
+        line=dict(kind=kind,elapsed=round(time.monotonic()-started,3),**data)
+        log.write(json.dumps(line,ensure_ascii=False)+'\n')
+        if kind!='position':
+            print(json.dumps(line,ensure_ascii=False),flush=True)
+    io,pilot=None,None
+    previous=None
+    graph=None
+    idx=0
+    last_new=time.monotonic()
+    last_log=0
+    last_room=''
+    alive_since=None
+    foreground_error=None
+    try:
+        record('waiting',seed=plan['seed'])
+        while True:
+            now=time.monotonic()
+            if io is not None and not io.foreground():
+                raise InterruptedError('Game lost keyboard focus')
+            if now-last_new>stale_after:
+                if foreground_error is not None:
+                    raise InterruptedError(str(foreground_error))
+                raise TimeoutError('No fresh complete telemetry: confirm the instrumented EXE is in a loaded game')
+            parsed=rows(path,'sample')
+            if not parsed or (time.time()-path.stat().st_mtime)>fresh_age:
+                if io is not None and now-last_new>input_release:
+                    io.release_all()
+                time.sleep(.025)
+                continue
+            s=State(parsed)
+            if previous is not None and s.sequence==previous:
+                if io is not None and now-last_new>input_release:
+                    io.release_all()
+                time.sleep(.018)
+                continue
+            if previous is not None and s.sequence<previous:
+                raise ValueError('Game restarted during attempt')
+            if s.seed!=plan['seed']:
+                raise ValueError(f'Live seed {s.seed!r} differs from route seed {plan["seed"]!r}')
+            if graph is None or graph.rev!=s.graph_rev:
+                compiled=rows(game/'CB-map.tsv','graph')
+                if not compiled or int(compiled[0][1])!=s.graph_rev:
+                    time.sleep(.025)
+                    continue
+                graph=Graph(compiled)
+                if graph.seed!=s.seed:
+                    raise ValueError('Live graph and telemetry seed differ')
+                if pilot:
+                    pilot.graph=graph
+                    pilot.blocked.clear()
+                    pilot.route.clear()
+                    pilot.route_key=None
+            if s.one_life_invalid:
+                raise ValueError('One-life attempt invalidated: ' + s.one_life_invalid)
+            if s.god or s.noclip:
+                raise ValueError('God mode / noclip active')
+            if io is None:
+                if s.ending or s.kill<0 or s.contained or s.menu or not s.playable or s.inv_open:
+                    raise ValueError('Start with a fresh playable run and menus closed')
+                if s.room!='start' or any(key.startswith('key') for key in s.inv):
+                    raise ValueError('A fresh post-intro start without access cards is required')
+                try:
+                    candidate=WinInput()
+                    # Until the first native hand icon reveals GraphicWidth and
+                    # GraphicHeight, scale inventory using the configured mode.
+                    cfg=configparser.ConfigParser(strict=False, interpolation=None)
+                    try:
+                        cfg.read(game/'options.ini', encoding='latin-1')
+                        width=cfg.getint('options','width')
+                        height=cfg.getint('options','height')
+                        if width>0 and height>0:
+                            candidate.world_render_size=(width,height)
+                    except (ValueError,configparser.Error):
+                        pass
+                    if s.display:
+                        candidate.world_render_size=s.display
+                    if slow_input:
+                        def read_frame():
+                            snapshot=rows(path,'sample')
+                            return State(snapshot) if snapshot else None
+                        candidate.frame_reader=read_frame
+                        candidate.frame_timeout=frame_timeout
+                        candidate.hand_timeout=frame_timeout*2
+                    if getattr(args,'pid',None) is not None:
+                        owner=ctypes.c_ulong(0)
+                        candidate.u.GetWindowThreadProcessId(candidate.hwnd,ctypes.byref(owner))
+                        if owner.value!=args.pid:
+                            raise RuntimeError(f'Foreground game PID {owner.value} differs from launched PID {args.pid}')
+                    io=candidate
+                except RuntimeError as focus_error:
+                    foreground_error=focus_error
+                    if now-started>args.stale:
+                        raise InterruptedError(str(focus_error)) from focus_error
+                    time.sleep(.08)
+                    continue
+                pilot=Pilot(io,game,graph,record)
+                alive_since=time.monotonic()
+                record('start',seed=s.seed,player=s.pos,room=s.room,waypoints=len(graph.ways))
+            previous,last_new=s.sequence,now
+            stage=plan['stages'][idx]
+            if s.ending:
+                passed=s.ending=='A1' and idx==len(plan['stages'])-1 and s.room=='gatea' and not s.contained
+                record('end',outcome=s.ending,verified=passed,wall_seconds=round(now-alive_since,3),sequence=s.sequence)
+                return 0 if passed else 2
+            if s.kill<0:
+                raise RuntimeError('Player died before A1')
+            if s.inv_open or s.menu or not s.playable:
+                io.look_probe = io.cursor_probe = None
+            if s.menu:
+                raise InterruptedError('Game paused')
+            if now-pilot.stage_time>args.stage_timeout:
+                raise TimeoutError(f"Stage {stage['goal']} timed out at {s.room} {s.pos}; {pilot.detail}")
+            if now-last_log>=1.0 or last_room!=s.room:
+                record('position',stage=stage['goal'],room=s.room,xyz=s.pos,seq=s.sequence,
+                       inventory=list(s.inv),intent=pilot.detail,phase=pilot.phase,
+                       target=pilot.intent_target,next_waypoint=pilot.route[0] if pilot.route else None,
+                       heading=s.yaw,pitch=s.pitch,closest_door=s.closest_door,closest_item=s.closest_item,
+                       intended_keys=sorted(io.held),observed_keys=sorted(io.physical_movement()),
+                       game_keys=s.input_keys,contacts=s.contacts,
+                       stuck_seconds=round(now-pilot.stationary_since,1),live_rooms=sorted(pilot.allowed_rooms or ()))
+                last_log,last_room=now,s.room
+            tesla=s.room_events.get((s.room_id,'room2tesla'),(0,0,0))
+            if 0<tesla[0]<70:
+                pilot.stop()
+                # Reversing briefly compensates for the engine's acceleration
+                # while the coil charges, then stand still outside its damage area.
+                if tesla[0]<18:
+                    io.set_keys(['back'])
+                continue
+            if pilot.step(s,stage):
+                record('checkpoint',index=idx,goal=stage['goal'],seq=s.sequence,room=s.room,inventory=list(s.inv))
+                if idx+1>=len(plan['stages']):
+                    raise ValueError('Route ended without an in-game ending')
+                idx+=1
+                pilot.stop()
+                pilot.reset()
+    except RefinementMiss as e:
+        record('rng_miss',reason=str(e),goal='refine_omni_mask',outputs=['mastercard','mastercard','supergasmask'])
+        return 4
+    except (ValueError,RuntimeError,TimeoutError,InterruptedError,OSError,KeyboardInterrupt) as e:
+        cancelled=isinstance(e,(InterruptedError,KeyboardInterrupt))
+        record('stopped',reason=str(e) or 'Interrupted',stage=plan['stages'][idx]['goal'],
+               cancelled=cancelled,exception=type(e).__name__)
+        return 3 if cancelled else 2
+    finally:
+        if io:
+            io.release_all()
+        log.close()
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--game',type=Path,required=True)
+    parser.add_argument('--slow-input',action='store_true',help='Wait for actual simulated input frames, for very slow machines')
+    parser.add_argument('--frame-timeout',type=float,default=20,help='Seconds per frame in slow-input mode')
+    parser.add_argument('--pid',type=int,help='Only send input to this Windows game process')
+    parser.add_argument('--route',type=Path,required=True)
+    parser.add_argument('--log',type=Path,default=Path('attempt.jsonl'))
+    parser.add_argument('--stage-timeout',type=float,default=210)
+    parser.add_argument('--stale',type=float,default=25)
+    sys.exit(run(parser.parse_args()))

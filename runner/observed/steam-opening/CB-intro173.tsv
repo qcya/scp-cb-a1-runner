@@ -1,0 +1,2 @@
+event	run	map	winmm_ms	distance	height_gap	action
+guard_exit	00000000000000000000000000000001	QC000101010111H	940567	6.3614755	1.4838333	clear

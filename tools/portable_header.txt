@@ -1,0 +1,15 @@
+# -*- coding: utf-8 -*-
+"""SCP – Containment Breach. 固定地图与随机判定，一命 A1 自动化源码。
+Windows + Python 3.10 或更高版本，运行 py -3 SCP_A1.py。
+本文件内所有程序都是明文；--export 目录 可直接导出模块供修改。
+"""
+
+from pathlib import Path
+import argparse
+import hashlib
+import os
+import subprocess
+import sys
+import tempfile
+
+FILES = {}

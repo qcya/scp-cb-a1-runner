@@ -1,0 +1,57 @@
+{
+  "count": 65536,
+  "matched": 339,
+  "metric": "total room crossings + 3 * crossings to first 914",
+  "top": [
+    {
+      "seed": "QC000101010111H",
+      "opening": 7,
+      "crossings": 59
+    },
+    {
+      "seed": "QC011000011101D",
+      "opening": 8,
+      "crossings": 64
+    },
+    {
+      "seed": "QC010010001101H",
+      "opening": 6,
+      "crossings": 76
+    },
+    {
+      "seed": "QC000000000010P",
+      "opening": 9,
+      "crossings": 67
+    },
+    {
+      "seed": "QC100111001110E",
+      "opening": 10,
+      "crossings": 64
+    },
+    {
+      "seed": "QC110001100011P",
+      "opening": 11,
+      "crossings": 62
+    },
+    {
+      "seed": "QC010011101011A",
+      "opening": 12,
+      "crossings": 60
+    },
+    {
+      "seed": "QC111010100101L",
+      "opening": 9,
+      "crossings": 70
+    },
+    {
+      "seed": "QC000011110010F",
+      "opening": 8,
+      "crossings": 74
+    },
+    {
+      "seed": "QC010000100010N",
+      "opening": 11,
+      "crossings": 65
+    }
+  ]
+}

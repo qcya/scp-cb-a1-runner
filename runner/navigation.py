@@ -1,0 +1,184 @@
+"""Read completed 1.3.11 telemetry and plan over the game's actual NPC waypoints."""
+from collections import defaultdict
+from dataclasses import dataclass
+from heapq import heappop, heappush
+from math import dist, hypot
+from pathlib import Path
+
+
+def rows(path: Path, header: str):
+    try:
+        body = path.read_bytes()
+    except OSError:
+        return None
+    if not body.endswith(b'\n'):
+        return None
+    records = [line.split('\t') for line in body.decode('latin-1').splitlines()]
+    if len(records) < 2 or records[0][0] != header or records[-1][:2] != ['end', records[0][1]]:
+        return None
+    return records
+
+
+def xyz(record, start=0):
+    return tuple(float(elem) for elem in record[start:start+3])
+
+
+def flat(a, b):
+    return hypot(a[0]-b[0], a[2]-b[2])
+
+
+def metric(a, b):
+    return hypot(flat(a, b), 1.55*(a[1]-b[1]))
+
+
+@dataclass
+class Way:
+    room: int
+    door: int
+    pos: tuple
+    neighbors: list
+
+
+class Graph:
+    def __init__(self, records):
+        self.rev = int(records[0][1])
+        self.seed = records[0][2]
+        self.rooms, self.ways = {}, {}
+        for row in records[1:-1]:
+            if row[0] == 'room':
+                self.rooms[int(row[1])] = row[2], xyz(row, 3)
+            elif row[0] == 'way':
+                self.ways[int(row[1])] = Way(int(row[2]), int(row[3]), xyz(row, 4), list(map(int,row[7:])))
+
+    def room(self, stage):
+        matching = [r for r, (label, _) in self.rooms.items() if label.casefold() == stage['room'].casefold()]
+        if not matching:
+            raise ValueError(f"Room {stage['room']} was not generated in the live map")
+        target = stage.get('gx', 0)*8, 0, stage.get('gy', 0)*8
+        closest = min(matching, key=lambda r: flat(self.rooms[r][1],target))
+        if flat(self.rooms[closest][1], target) > .5:
+            raise ValueError(f"Live {stage['room']} is missing at scan location {target}")
+        return closest
+
+    def path(self, state, target, room, blocked, allowed_rooms=None):
+        # Prefer a graph entry that the player can actually see, avoiding the
+        # opposite side of a wall and nodes on a different floor.
+        entries = [i for i in state.visible if i in self.ways
+                   and abs(self.ways[i].pos[1]-state.pos[1]) < 1.15 and i not in blocked
+                   and (allowed_rooms is None or self.ways[i].room in allowed_rooms)]
+        if not entries:
+            entries = sorted((i for i,w in self.ways.items() if w.room == state.room_id and i not in blocked),
+                             key=lambda i: metric(state.pos,self.ways[i].pos))[:1]
+        goals = [i for i,w in self.ways.items() if w.room == room and i not in blocked]
+        if not entries or not goals:
+            return []
+        goals = sorted(goals,key=lambda i: metric(target,self.ways[i].pos))
+        best_goal = metric(target,self.ways[goals[0]].pos)
+        candidates = {i for i in goals[:8] if metric(target,self.ways[i].pos) < best_goal+1.1}
+        queue = []
+        cost, prev = {}, {}
+        for i in entries:
+            cost[i] = metric(state.pos,self.ways[i].pos)
+            heappush(queue,(cost[i],i))
+        found, total = None, float('inf')
+        while queue:
+            price, i = heappop(queue)
+            if price != cost[i] or price >= total:
+                continue
+            w = self.ways[i]
+            if i in candidates:
+                expense = price + metric(w.pos,target)
+                if expense < total:
+                    found,total = i,expense
+            for j in w.neighbors:
+                if j not in self.ways or j in blocked:
+                    continue
+                dw = self.ways[j]
+                if allowed_rooms is not None and dw.room not in allowed_rooms:
+                    continue
+                door = state.doors.get(dw.door)
+                if door and not door.open and not state.can_use(door):
+                    continue
+                new = price + dist(w.pos,dw.pos) + (0.85 if dw.door else 0)
+                if new < cost.get(j,float('inf')):
+                    prev[j],cost[j] = i,new
+                    heappush(queue,(new,j))
+        route = []
+        while found is not None:
+            route.append(found)
+            found=prev.get(found)
+        return route[::-1]
+
+
+@dataclass
+class Door:
+    pos: tuple
+    open: bool
+    swing: float
+    locked: bool
+    card: int
+    elevator: int
+    room: int
+    code: bool
+
+
+class State:
+    def __init__(self, records):
+        self.sequence,self.seed,self.graph_rev = int(records[0][1]),records[0][2],int(records[0][3])
+        self.inv,self.doors,self.items,self.roomdoors,self.targets = {},{},{},{},{}
+        self.buttons,self.events = defaultdict(dict),{}
+        self.visible,self.npcs,self.item_los,self.room_events = set(),[],set(),{}
+        self.display,self.input_keys,self.contacts = None,None,[]
+        self.one_life_invalid = None
+        self.last_hit_age_ms = None
+        for u in records[1:-1]:
+            kind = u[0]
+            if kind=='one_life_invalid':
+                self.one_life_invalid = u[1]
+            elif kind=='player':
+                self.pos,self.yaw,self.pitch,self.room_id,self.room,self.eye = xyz(u,1),float(u[4]),float(u[5]),int(u[6]),u[7],xyz(u,8)
+            elif kind=='status':
+                self.stamina,self.blink,self.kill=map(float,u[1:4])
+                self.ending,self.inv_open,self.selected=u[4],int(u[5]),u[6]
+                self.remote,self.mask,self.contained,self.menu,self.god,self.noclip,self.playable,self.grab,self.crouch=map(int,u[7:16])
+                self.sens,self.invert = float(u[16]),int(u[17])
+            elif kind=='last_hit_age_ms':
+                self.last_hit_age_ms=int(u[1])
+            elif kind=='closest':
+                self.closest_item,self.closest_door,self.closest_button = map(int,u[1:4])
+            elif kind=='display':
+                self.display=tuple(map(int,u[1:3]))
+            elif kind=='input':
+                self.input_keys=dict(zip(('w','a','s','d','shift','mouse'),map(int,u[1:7])))
+            elif kind=='contact':
+                self.contacts.append((int(u[1]),xyz(u,2),xyz(u,5)))
+            elif kind=='inv':
+                self.inv[u[2]] = int(u[1])
+            elif kind=='door':
+                self.doors[int(u[1])] = Door(xyz(u,2),bool(int(u[5])),float(u[6]),bool(int(u[7])),int(u[8]),int(u[9]),int(u[10]),bool(int(u[11])))
+            elif kind=='button':
+                self.buttons[int(u[1])][int(u[2])] = xyz(u,3)
+            elif kind=='roomdoor':
+                self.roomdoors[int(u[1])] = int(u[2])
+            elif kind=='event':
+                self.events[u[1]] = tuple(map(float,u[3:6]))
+                self.room_events[(int(u[2]),u[1])] = self.events[u[1]]
+            elif kind=='visible':
+                self.visible.add(int(u[1]))
+            elif kind=='item':
+                self.items[int(u[1])] = u[2], xyz(u,3)
+                if len(u)>6 and int(u[6]):
+                    self.item_los.add(int(u[1]))
+            elif kind=='target':
+                self.targets[u[1]] = (xyz(u,2),float(u[5]),float(u[6]),bool(int(u[7])),int(u[8]))
+            elif kind=='npc':
+                self.npcs.append((int(u[1]),xyz(u,2),float(u[5]),float(u[6]),len(u)>7 and bool(int(u[7]))))
+
+    def tool(self, door):
+        if door.card<0:
+            return {-1:'hand',-2:'hand2'}.get(door.card)
+        choices=[name for name in self.inv if name=='keyomni' or name.startswith('key') and name[3:].isdigit() and int(name[3:])>=door.card]
+        return min(choices) if choices else None
+
+    def can_use(self, door):
+        return bool(door.open or door.elevator or (not door.locked and not door.code and (not door.card or self.tool(door) in self.inv)))
