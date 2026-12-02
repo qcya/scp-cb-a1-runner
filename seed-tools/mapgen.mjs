@@ -2353,7 +2353,15 @@ function generateMapFromNumber(seedNumber, seedLabel, mapSize = 18, introEnabled
   const tunnels = generateTunnels(seedNumber);
   return { seed: seedLabel, seedNumber, mapSize, grid: carve.grid, rooms: placed, doors, tunnels, forest };
 }
+
+// mapgen-entry.ts
+function placed008(seed) {
+  const rng = new BlitzRng(BlitzRng.generateSeedNumber(seed));
+  const rooms = assignRooms(rng, carveCorridors(rng, 18));
+  return placeRooms(rooms, 18, 18, false).some((room) => room.name === "008");
+}
 export {
   generateMap,
+  placed008,
   residualOverlaps
 };

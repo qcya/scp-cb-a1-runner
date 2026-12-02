@@ -78,6 +78,7 @@ def main():
     parser.add_argument('--work', type=Path, help='本地运行目录，默认位于用户的 LocalAppData')
     parser.add_argument('--compare-173',nargs=2,type=Path,metavar=('第一次实录','第二次实录'),help='逐逻辑帧对比两次出场、玩家视角和眨眼')
     parser.add_argument('--first-ticks',type=int,help='配合 --compare-173，仅对比从开局开始的指定帧数')
+    parser.add_argument('--early-106-seed', metavar='SEED', help='测试候选缺 008 种子；实机必须确认 008 房间和事件均缺席')
     parser.add_argument('--early-106', action='store_true', help='实验路线：从原生 106 陷坑经口袋隧道解锁轻收容区，再封 008')
     parser.add_argument('--slow-input', action='store_true', help='等待实机采样输入，用于极低帧率诊断')
     args = parser.parse_args()
@@ -147,7 +148,7 @@ def main():
                     archive_path.replace(tool)
                 finally: archive_path.unlink(missing_ok=True)
             steam_build.build(inputs,tool,output)
-    return run_steam(game,work/'run',output,args.slow_input,args.early_106)
+    return run_steam(game,work/'run',output,args.slow_input,args.early_106,args.early_106_seed)
 
 
 if __name__ == '__main__':

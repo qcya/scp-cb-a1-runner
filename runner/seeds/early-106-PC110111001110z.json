@@ -1,0 +1,546 @@
+{
+  "seed": "PC110111001110z",
+  "seedNumber": 1743994,
+  "profile": "omni",
+  "strategy": "early_106",
+  "require_absent_008": true,
+  "source": "map-generator prediction; requires native validation",
+  "opening": 12,
+  "crossings": 52,
+  "teslaCrossings": 0,
+  "weightedRoute": 71,
+  "score": 90,
+  "spawn": {
+    "room": "start",
+    "gx": 9,
+    "gy": 17,
+    "x": 72,
+    "z": 136
+  },
+  "predictedSinkholes": [
+    {
+      "room": "room3_2",
+      "gx": 5,
+      "gy": 13,
+      "x": 40,
+      "z": 104
+    }
+  ],
+  "stages": [
+    {
+      "goal": "pickup_mask_key1",
+      "room": "room2closets",
+      "gx": 5,
+      "gy": 16,
+      "x": 40,
+      "z": 128,
+      "crossings": 5,
+      "path": [
+        {
+          "room": "start",
+          "gx": 9,
+          "gy": 17,
+          "x": 72,
+          "z": 136
+        },
+        {
+          "room": "room3",
+          "gx": 9,
+          "gy": 16,
+          "x": 72,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 8,
+          "gy": 16,
+          "x": 64,
+          "z": 128
+        },
+        {
+          "room": "room2testroom2",
+          "gx": 7,
+          "gy": 16,
+          "x": 56,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 6,
+          "gy": 16,
+          "x": 48,
+          "z": 128
+        },
+        {
+          "room": "room2closets",
+          "gx": 5,
+          "gy": 16,
+          "x": 40,
+          "z": 128
+        }
+      ]
+    },
+    {
+      "goal": "pickup_key2",
+      "room": "room2testroom2",
+      "gx": 7,
+      "gy": 16,
+      "x": 56,
+      "z": 128,
+      "crossings": 2,
+      "path": [
+        {
+          "room": "room2closets",
+          "gx": 5,
+          "gy": 16,
+          "x": 40,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 6,
+          "gy": 16,
+          "x": 48,
+          "z": 128
+        },
+        {
+          "room": "room2testroom2",
+          "gx": 7,
+          "gy": 16,
+          "x": 56,
+          "z": 128
+        }
+      ]
+    },
+    {
+      "goal": "refine_omni_mask",
+      "room": "914",
+      "gx": 3,
+      "gy": 15,
+      "x": 24,
+      "z": 120,
+      "crossings": 5,
+      "path": [
+        {
+          "room": "room2testroom2",
+          "gx": 7,
+          "gy": 16,
+          "x": 56,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 6,
+          "gy": 16,
+          "x": 48,
+          "z": 128
+        },
+        {
+          "room": "room2closets",
+          "gx": 5,
+          "gy": 16,
+          "x": 40,
+          "z": 128
+        },
+        {
+          "room": "lockroom",
+          "gx": 4,
+          "gy": 16,
+          "x": 32,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 4,
+          "gy": 15,
+          "x": 32,
+          "z": 120
+        },
+        {
+          "room": "914",
+          "gx": 3,
+          "gy": 15,
+          "x": 24,
+          "z": 120
+        }
+      ]
+    },
+    {
+      "goal": "early_106",
+      "room": "room3_2",
+      "gx": 5,
+      "gy": 13,
+      "x": 40,
+      "z": 104,
+      "crossings": 4,
+      "path": [
+        {
+          "room": "914",
+          "gx": 3,
+          "gy": 15,
+          "x": 24,
+          "z": 120
+        },
+        {
+          "room": "room3",
+          "gx": 4,
+          "gy": 15,
+          "x": 32,
+          "z": 120
+        },
+        {
+          "room": "room2sl",
+          "gx": 4,
+          "gy": 14,
+          "x": 32,
+          "z": 112
+        },
+        {
+          "room": "room3_2",
+          "gx": 4,
+          "gy": 13,
+          "x": 32,
+          "z": 104
+        },
+        {
+          "room": "room3_2",
+          "gx": 5,
+          "gy": 13,
+          "x": 40,
+          "z": 104
+        }
+      ],
+      "exit": {
+        "room": "tunnel",
+        "gx": 2,
+        "gy": 9,
+        "x": 16,
+        "z": 72
+      }
+    },
+    {
+      "goal": "remote_off",
+      "room": "room2ccont",
+      "gx": 15,
+      "gy": 3,
+      "x": 120,
+      "z": 24,
+      "crossings": 19,
+      "path": [
+        {
+          "room": "tunnel",
+          "gx": 2,
+          "gy": 9,
+          "x": 16,
+          "z": 72
+        },
+        {
+          "room": "room2pipes",
+          "gx": 2,
+          "gy": 8,
+          "x": 16,
+          "z": 64
+        },
+        {
+          "room": "room2cpit",
+          "gx": 2,
+          "gy": 7,
+          "x": 16,
+          "z": 56
+        },
+        {
+          "room": "room2pipes2",
+          "gx": 3,
+          "gy": 7,
+          "x": 24,
+          "z": 56
+        },
+        {
+          "room": "room4tunnels",
+          "gx": 4,
+          "gy": 7,
+          "x": 32,
+          "z": 56
+        },
+        {
+          "room": "checkpoint2",
+          "gx": 4,
+          "gy": 6,
+          "x": 32,
+          "z": 48
+        },
+        {
+          "room": "room2z3",
+          "gx": 4,
+          "gy": 5,
+          "x": 32,
+          "z": 40
+        },
+        {
+          "room": "room2sroom",
+          "gx": 4,
+          "gy": 4,
+          "x": 32,
+          "z": 32
+        },
+        {
+          "room": "room3z3",
+          "gx": 4,
+          "gy": 3,
+          "x": 32,
+          "z": 24
+        },
+        {
+          "room": "room2offices4",
+          "gx": 5,
+          "gy": 3,
+          "x": 40,
+          "z": 24
+        },
+        {
+          "room": "room4z3",
+          "gx": 6,
+          "gy": 3,
+          "x": 48,
+          "z": 24
+        },
+        {
+          "room": "room2poffices2",
+          "gx": 7,
+          "gy": 3,
+          "x": 56,
+          "z": 24
+        },
+        {
+          "room": "medibay",
+          "gx": 8,
+          "gy": 3,
+          "x": 64,
+          "z": 24
+        },
+        {
+          "room": "room2z3_2",
+          "gx": 9,
+          "gy": 3,
+          "x": 72,
+          "z": 24
+        },
+        {
+          "room": "room3servers",
+          "gx": 10,
+          "gy": 3,
+          "x": 80,
+          "z": 24
+        },
+        {
+          "room": "room3z3",
+          "gx": 11,
+          "gy": 3,
+          "x": 88,
+          "z": 24
+        },
+        {
+          "room": "room3offices",
+          "gx": 12,
+          "gy": 3,
+          "x": 96,
+          "z": 24
+        },
+        {
+          "room": "room2servers2",
+          "gx": 13,
+          "gy": 3,
+          "x": 104,
+          "z": 24
+        },
+        {
+          "room": "room3servers2",
+          "gx": 14,
+          "gy": 3,
+          "x": 112,
+          "z": 24
+        },
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 3,
+          "x": 120,
+          "z": 24
+        }
+      ]
+    },
+    {
+      "goal": "speak_079",
+      "room": "room079",
+      "gx": 13,
+      "gy": 8,
+      "x": 104,
+      "z": 64,
+      "crossings": 7,
+      "path": [
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 3,
+          "x": 120,
+          "z": 24
+        },
+        {
+          "room": "room2offices",
+          "gx": 15,
+          "gy": 4,
+          "x": 120,
+          "z": 32
+        },
+        {
+          "room": "room2cafeteria",
+          "gx": 15,
+          "gy": 5,
+          "x": 120,
+          "z": 40
+        },
+        {
+          "room": "checkpoint2",
+          "gx": 15,
+          "gy": 6,
+          "x": 120,
+          "z": 48
+        },
+        {
+          "room": "room2Ctunnel",
+          "gx": 15,
+          "gy": 7,
+          "x": 120,
+          "z": 56
+        },
+        {
+          "room": "tunnel",
+          "gx": 14,
+          "gy": 7,
+          "x": 112,
+          "z": 56
+        },
+        {
+          "room": "room3pit",
+          "gx": 13,
+          "gy": 7,
+          "x": 104,
+          "z": 56
+        },
+        {
+          "room": "room079",
+          "gx": 13,
+          "gy": 8,
+          "x": 104,
+          "z": 64
+        }
+      ]
+    },
+    {
+      "goal": "remote_on",
+      "room": "room2ccont",
+      "gx": 15,
+      "gy": 3,
+      "x": 120,
+      "z": 24,
+      "crossings": 7,
+      "path": [
+        {
+          "room": "room079",
+          "gx": 13,
+          "gy": 8,
+          "x": 104,
+          "z": 64
+        },
+        {
+          "room": "room3pit",
+          "gx": 13,
+          "gy": 7,
+          "x": 104,
+          "z": 56
+        },
+        {
+          "room": "tunnel",
+          "gx": 14,
+          "gy": 7,
+          "x": 112,
+          "z": 56
+        },
+        {
+          "room": "room2Ctunnel",
+          "gx": 15,
+          "gy": 7,
+          "x": 120,
+          "z": 56
+        },
+        {
+          "room": "checkpoint2",
+          "gx": 15,
+          "gy": 6,
+          "x": 120,
+          "z": 48
+        },
+        {
+          "room": "room2cafeteria",
+          "gx": 15,
+          "gy": 5,
+          "x": 120,
+          "z": 40
+        },
+        {
+          "room": "room2offices",
+          "gx": 15,
+          "gy": 4,
+          "x": 120,
+          "z": 32
+        },
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 3,
+          "x": 120,
+          "z": 24
+        }
+      ]
+    },
+    {
+      "goal": "gate_a",
+      "room": "gateaentrance",
+      "gx": 14,
+      "gy": 1,
+      "x": 112,
+      "z": 8,
+      "crossings": 3,
+      "path": [
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 3,
+          "x": 120,
+          "z": 24
+        },
+        {
+          "room": "room3servers2",
+          "gx": 14,
+          "gy": 3,
+          "x": 112,
+          "z": 24
+        },
+        {
+          "room": "room2z3",
+          "gx": 14,
+          "gy": 2,
+          "x": 112,
+          "z": 16
+        },
+        {
+          "room": "gateaentrance",
+          "gx": 14,
+          "gy": 1,
+          "x": 112,
+          "z": 8
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,546 @@
+{
+  "seed": "QC011001000111H",
+  "seedNumber": 1456143,
+  "profile": "omni",
+  "strategy": "early_106",
+  "require_absent_008": true,
+  "source": "map-generator prediction; requires native validation",
+  "opening": 9,
+  "crossings": 52,
+  "teslaCrossings": 1,
+  "weightedRoute": 85,
+  "score": 98,
+  "spawn": {
+    "room": "start",
+    "gx": 9,
+    "gy": 17,
+    "x": 72,
+    "z": 136
+  },
+  "predictedSinkholes": [
+    {
+      "room": "room3",
+      "gx": 10,
+      "gy": 16,
+      "x": 80,
+      "z": 128
+    }
+  ],
+  "stages": [
+    {
+      "goal": "pickup_mask_key1",
+      "room": "room2closets",
+      "gx": 5,
+      "gy": 16,
+      "x": 40,
+      "z": 128,
+      "crossings": 5,
+      "path": [
+        {
+          "room": "start",
+          "gx": 9,
+          "gy": 17,
+          "x": 72,
+          "z": 136
+        },
+        {
+          "room": "room3",
+          "gx": 9,
+          "gy": 16,
+          "x": 72,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 8,
+          "gy": 16,
+          "x": 64,
+          "z": 128
+        },
+        {
+          "room": "room2testroom2",
+          "gx": 7,
+          "gy": 16,
+          "x": 56,
+          "z": 128
+        },
+        {
+          "room": "room3_2",
+          "gx": 6,
+          "gy": 16,
+          "x": 48,
+          "z": 128
+        },
+        {
+          "room": "room2closets",
+          "gx": 5,
+          "gy": 16,
+          "x": 40,
+          "z": 128
+        }
+      ]
+    },
+    {
+      "goal": "pickup_key2",
+      "room": "room2testroom2",
+      "gx": 7,
+      "gy": 16,
+      "x": 56,
+      "z": 128,
+      "crossings": 2,
+      "path": [
+        {
+          "room": "room2closets",
+          "gx": 5,
+          "gy": 16,
+          "x": 40,
+          "z": 128
+        },
+        {
+          "room": "room3_2",
+          "gx": 6,
+          "gy": 16,
+          "x": 48,
+          "z": 128
+        },
+        {
+          "room": "room2testroom2",
+          "gx": 7,
+          "gy": 16,
+          "x": 56,
+          "z": 128
+        }
+      ]
+    },
+    {
+      "goal": "refine_omni_mask",
+      "room": "914",
+      "gx": 6,
+      "gy": 15,
+      "x": 48,
+      "z": 120,
+      "crossings": 2,
+      "path": [
+        {
+          "room": "room2testroom2",
+          "gx": 7,
+          "gy": 16,
+          "x": 56,
+          "z": 128
+        },
+        {
+          "room": "room3_2",
+          "gx": 6,
+          "gy": 16,
+          "x": 48,
+          "z": 128
+        },
+        {
+          "room": "914",
+          "gx": 6,
+          "gy": 15,
+          "x": 48,
+          "z": 120
+        }
+      ]
+    },
+    {
+      "goal": "early_106",
+      "room": "room3",
+      "gx": 10,
+      "gy": 16,
+      "x": 80,
+      "z": 128,
+      "crossings": 5,
+      "path": [
+        {
+          "room": "914",
+          "gx": 6,
+          "gy": 15,
+          "x": 48,
+          "z": 120
+        },
+        {
+          "room": "room3_2",
+          "gx": 6,
+          "gy": 16,
+          "x": 48,
+          "z": 128
+        },
+        {
+          "room": "room2testroom2",
+          "gx": 7,
+          "gy": 16,
+          "x": 56,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 8,
+          "gy": 16,
+          "x": 64,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 9,
+          "gy": 16,
+          "x": 72,
+          "z": 128
+        },
+        {
+          "room": "room3",
+          "gx": 10,
+          "gy": 16,
+          "x": 80,
+          "z": 128
+        }
+      ],
+      "exit": {
+        "room": "tunnel",
+        "gx": 9,
+        "gy": 7,
+        "x": 72,
+        "z": 56
+      }
+    },
+    {
+      "goal": "remote_off",
+      "room": "room2ccont",
+      "gx": 15,
+      "gy": 4,
+      "x": 120,
+      "z": 32,
+      "crossings": 9,
+      "path": [
+        {
+          "room": "tunnel",
+          "gx": 9,
+          "gy": 7,
+          "x": 72,
+          "z": 56
+        },
+        {
+          "room": "room3z2",
+          "gx": 10,
+          "gy": 7,
+          "x": 80,
+          "z": 56
+        },
+        {
+          "room": "checkpoint2",
+          "gx": 10,
+          "gy": 6,
+          "x": 80,
+          "z": 48
+        },
+        {
+          "room": "room2cafeteria",
+          "gx": 10,
+          "gy": 5,
+          "x": 80,
+          "z": 40
+        },
+        {
+          "room": "room4z3",
+          "gx": 10,
+          "gy": 4,
+          "x": 80,
+          "z": 32
+        },
+        {
+          "room": "room2offices4",
+          "gx": 11,
+          "gy": 4,
+          "x": 88,
+          "z": 32
+        },
+        {
+          "room": "room3offices",
+          "gx": 12,
+          "gy": 4,
+          "x": 96,
+          "z": 32
+        },
+        {
+          "room": "room2poffices2",
+          "gx": 13,
+          "gy": 4,
+          "x": 104,
+          "z": 32
+        },
+        {
+          "room": "medibay",
+          "gx": 14,
+          "gy": 4,
+          "x": 112,
+          "z": 32
+        },
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 4,
+          "x": 120,
+          "z": 32
+        }
+      ]
+    },
+    {
+      "goal": "speak_079",
+      "room": "room079",
+      "gx": 12,
+      "gy": 10,
+      "x": 96,
+      "z": 80,
+      "crossings": 13,
+      "path": [
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 4,
+          "x": 120,
+          "z": 32
+        },
+        {
+          "room": "medibay",
+          "gx": 14,
+          "gy": 4,
+          "x": 112,
+          "z": 32
+        },
+        {
+          "room": "room2poffices2",
+          "gx": 13,
+          "gy": 4,
+          "x": 104,
+          "z": 32
+        },
+        {
+          "room": "room3offices",
+          "gx": 12,
+          "gy": 4,
+          "x": 96,
+          "z": 32
+        },
+        {
+          "room": "room2offices4",
+          "gx": 11,
+          "gy": 4,
+          "x": 88,
+          "z": 32
+        },
+        {
+          "room": "room4z3",
+          "gx": 10,
+          "gy": 4,
+          "x": 80,
+          "z": 32
+        },
+        {
+          "room": "room2cafeteria",
+          "gx": 10,
+          "gy": 5,
+          "x": 80,
+          "z": 40
+        },
+        {
+          "room": "checkpoint2",
+          "gx": 10,
+          "gy": 6,
+          "x": 80,
+          "z": 48
+        },
+        {
+          "room": "room3z2",
+          "gx": 10,
+          "gy": 7,
+          "x": 80,
+          "z": 56
+        },
+        {
+          "room": "room2cpit",
+          "gx": 11,
+          "gy": 7,
+          "x": 88,
+          "z": 56
+        },
+        {
+          "room": "room3tunnel",
+          "gx": 11,
+          "gy": 8,
+          "x": 88,
+          "z": 64
+        },
+        {
+          "room": "tunnel2",
+          "gx": 11,
+          "gy": 9,
+          "x": 88,
+          "z": 72
+        },
+        {
+          "room": "room4pit",
+          "gx": 11,
+          "gy": 10,
+          "x": 88,
+          "z": 80
+        },
+        {
+          "room": "room079",
+          "gx": 12,
+          "gy": 10,
+          "x": 96,
+          "z": 80
+        }
+      ]
+    },
+    {
+      "goal": "remote_on",
+      "room": "room2ccont",
+      "gx": 15,
+      "gy": 4,
+      "x": 120,
+      "z": 32,
+      "crossings": 13,
+      "path": [
+        {
+          "room": "room079",
+          "gx": 12,
+          "gy": 10,
+          "x": 96,
+          "z": 80
+        },
+        {
+          "room": "room4pit",
+          "gx": 11,
+          "gy": 10,
+          "x": 88,
+          "z": 80
+        },
+        {
+          "room": "tunnel2",
+          "gx": 11,
+          "gy": 9,
+          "x": 88,
+          "z": 72
+        },
+        {
+          "room": "room3tunnel",
+          "gx": 11,
+          "gy": 8,
+          "x": 88,
+          "z": 64
+        },
+        {
+          "room": "room2cpit",
+          "gx": 11,
+          "gy": 7,
+          "x": 88,
+          "z": 56
+        },
+        {
+          "room": "room3z2",
+          "gx": 10,
+          "gy": 7,
+          "x": 80,
+          "z": 56
+        },
+        {
+          "room": "checkpoint2",
+          "gx": 10,
+          "gy": 6,
+          "x": 80,
+          "z": 48
+        },
+        {
+          "room": "room2cafeteria",
+          "gx": 10,
+          "gy": 5,
+          "x": 80,
+          "z": 40
+        },
+        {
+          "room": "room4z3",
+          "gx": 10,
+          "gy": 4,
+          "x": 80,
+          "z": 32
+        },
+        {
+          "room": "room2offices4",
+          "gx": 11,
+          "gy": 4,
+          "x": 88,
+          "z": 32
+        },
+        {
+          "room": "room3offices",
+          "gx": 12,
+          "gy": 4,
+          "x": 96,
+          "z": 32
+        },
+        {
+          "room": "room2poffices2",
+          "gx": 13,
+          "gy": 4,
+          "x": 104,
+          "z": 32
+        },
+        {
+          "room": "medibay",
+          "gx": 14,
+          "gy": 4,
+          "x": 112,
+          "z": 32
+        },
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 4,
+          "x": 120,
+          "z": 32
+        }
+      ]
+    },
+    {
+      "goal": "gate_a",
+      "room": "gateaentrance",
+      "gx": 15,
+      "gy": 1,
+      "x": 120,
+      "z": 8,
+      "crossings": 3,
+      "path": [
+        {
+          "room": "room2ccont",
+          "gx": 15,
+          "gy": 4,
+          "x": 120,
+          "z": 32
+        },
+        {
+          "room": "room2offices2",
+          "gx": 15,
+          "gy": 3,
+          "x": 120,
+          "z": 24
+        },
+        {
+          "room": "room2tesla",
+          "gx": 15,
+          "gy": 2,
+          "x": 120,
+          "z": 16
+        },
+        {
+          "room": "gateaentrance",
+          "gx": 15,
+          "gy": 1,
+          "x": 120,
+          "z": 8
+        }
+      ]
+    }
+  ]
+}

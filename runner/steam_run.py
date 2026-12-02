@@ -39,13 +39,23 @@ def prepare_steam(source, work, binary, width=1280, height=720):
     return target
 
 
-def run_steam(game,work,binary,slow,early_106=False):
+def early_seed_route(seed):
+    assets = Path(__file__).parent/'seeds'
+    available = {p.stem.removeprefix('early-106-'):p for p in assets.glob('early-106-*.json')}
+    if seed not in available:
+        raise ValueError('未收录的缺 008 实验种子。候选为 '+', '.join(sorted(available)))
+    return available[seed]
+
+
+def run_steam(game,work,binary,slow,early_106=False,early_seed=None):
     import hashlib,json,msvcrt
     work.mkdir(parents=True,exist_ok=True)
-    route=Path(__file__).parent/'seeds'/'sprint-route.json'
+    route=early_seed_route(early_seed) if early_seed else Path(__file__).parent/'seeds'/'sprint-route.json'
+    early_106=early_106 or bool(early_seed)
     seed=json.loads(route.read_text(encoding='utf8'))['seed']
     code_hash=hashlib.sha256(binary.read_bytes()).hexdigest()
-    reference=work/'references'/(code_hash+'-early-106' if early_106 else code_hash)
+    strategy_key='-early-106-'+early_seed if early_seed else ('-early-106' if early_106 else '')
+    reference=work/'references'/(code_hash+strategy_key)
     def new_attempt():
         tag=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         return work/'attempts'/tag

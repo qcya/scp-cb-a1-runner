@@ -93,7 +93,8 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False):
             time.sleep(.05)
         confirmed_settings(game,seed,token)
         graph=Graph(native_map)
-        resolved=plan_for_map(graph,json.loads(route.read_text('utf8')))
+        requested=json.loads(route.read_text('utf8'))
+        resolved=requested if requested.get('require_absent_008') else plan_for_map(graph,requested)
         if early_106:
             resolved=plan_early_106(graph,resolved,State(sample))
         route=attempt/'resolved-route.json';route.write_text(json.dumps(resolved,indent=2),encoding='utf8')
@@ -117,6 +118,8 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False):
             if [e['kind'] for e in transitions] != expected:
                 raise ValueError('缺少本局陷坑、口袋维度和隧道解锁的连续实录')
             receipt.update(strategy='early_106', sinkhole_events=transitions)
+            if resolved.get('native_008_absent'):
+                receipt['native_008_absent']=True
         receipt['opening_guard_exit']=confirmed_opening(game,seed,token)
         receipt['ci_audio']=verify_audio(game/'CB-gate-audio.tsv',seed,token)
         shutil.copy2(game/'CB-take.bin',attempt/'CB-take.bin')

@@ -1,0 +1,135 @@
+{
+  "evidence": "Map generator predictions only. Both candidate room absence and instantiated sinkhole must be checked against a fresh Steam process.",
+  "pool": "scan-early-106.mjs 0 1048576",
+  "checked": 1048576,
+  "missing_008": 6285,
+  "eligible": 221,
+  "ranking": "weightedRoute + weighted cost through first 914; room/encounter weights are in scan-early-106.mjs",
+  "top": [
+    {
+      "seed": "PC011100000110T",
+      "opening": 10,
+      "crossings": 34,
+      "score": 81,
+      "tesla_crossings": 0,
+      "leg_crossings": [
+        6,
+        2,
+        2,
+        5,
+        7,
+        4,
+        4,
+        4
+      ],
+      "sink": [
+        24,
+        112
+      ],
+      "first_hcz_tunnel": [
+        72,
+        56
+      ]
+    },
+    {
+      "seed": "PC110111001110z",
+      "opening": 12,
+      "crossings": 52,
+      "score": 90,
+      "tesla_crossings": 0,
+      "leg_crossings": [
+        5,
+        2,
+        5,
+        4,
+        19,
+        7,
+        7,
+        3
+      ],
+      "sink": [
+        40,
+        104
+      ],
+      "first_hcz_tunnel": [
+        16,
+        72
+      ]
+    },
+    {
+      "seed": "QB010010100101e",
+      "opening": 17,
+      "crossings": 62,
+      "score": 90,
+      "tesla_crossings": 0,
+      "leg_crossings": [
+        6,
+        2,
+        9,
+        5,
+        12,
+        9,
+        9,
+        10
+      ],
+      "sink": [
+        104,
+        104
+      ],
+      "first_hcz_tunnel": [
+        48,
+        80
+      ]
+    },
+    {
+      "seed": "PB1110100110004",
+      "opening": 9,
+      "crossings": 53,
+      "score": 95,
+      "tesla_crossings": 1,
+      "leg_crossings": [
+        5,
+        1,
+        3,
+        17,
+        14,
+        5,
+        5,
+        3
+      ],
+      "sink": [
+        104,
+        104
+      ],
+      "first_hcz_tunnel": [
+        48,
+        72
+      ]
+    },
+    {
+      "seed": "PC110000000110z",
+      "opening": 15,
+      "crossings": 54,
+      "score": 95,
+      "tesla_crossings": 2,
+      "leg_crossings": [
+        4,
+        9,
+        2,
+        6,
+        13,
+        8,
+        8,
+        4
+      ],
+      "sink": [
+        112,
+        104
+      ],
+      "first_hcz_tunnel": [
+        72,
+        72
+      ]
+    }
+  ]
+}

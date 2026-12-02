@@ -101,3 +101,67 @@ class Early106Tests(unittest.TestCase):
         s.events['room2sl'] = (0,0,1)
         with self.assertRaisesRegex(ValueError,'下沉过程'):
             p.early_106(s,stage)
+
+class NaturallyMissing008Tests(unittest.TestCase):
+    def setUp(self):
+        from steam_run import early_seed_route
+        self.plan = json.loads(early_seed_route('PC011100000110T').read_text('utf8'))
+        # Convert the candidate to a synthetic room-link fixture. These records
+        # exercise the native-input contract and are not evidence of a Steam run.
+        self.seed = self.plan['seed']
+        locations = {}
+        neighbors = {}
+        for stage in self.plan['stages']:
+            last = None
+            for p in stage['path']:
+                key = p['x'],p['z']
+                locations[key] = p['room']
+                neighbors.setdefault(key,set())
+                if last is not None:
+                    neighbors[last].add(key)
+                    neighbors[key].add(last)
+                last = key
+        ids = {p:n+1 for n,p in enumerate(locations)}
+        graph = [['graph','1',self.seed]]
+        for (x,z),name in locations.items():
+            handle = ids[x,z]
+            graph.append(['room',str(handle),name,str(x),'0',str(z)])
+            graph.append(['way',str(handle+100),str(handle),'0',str(x),'0',str(z),
+                          *(str(ids[n]+100) for n in neighbors[x,z])])
+        self.graph = Graph(graph+[['end','1']])
+        self.hole = self.graph.room(self.plan['stages'][3])
+        self.state = State([['sample','11',self.seed,'1'],['capability','106sinkhole'],
+                            ['event','106sinkhole',str(self.hole),'1','0','0'],
+                            ['event','room2sl','900','0','0','1'],['end','11']])
+
+    def test_fixture_confirms_actual_room_absence_and_first_tunnel(self):
+        p = plan_early_106(self.graph,self.plan,self.state)
+        self.assertTrue(p['native_008_absent'])
+        self.assertEqual(p['crossings'],34)
+        self.assertEqual(p['stages'][3]['exit'],p['stages'][4]['path'][0])
+        self.assertEqual([s['goal'] for s in p['stages'][-4:]],
+                         ['remote_off','speak_079','remote_on','gate_a'])
+        self.assertNotIn('contain_008',[s['goal'] for s in p['stages']])
+
+    def test_native_008_room_and_event_each_veto_candidate(self):
+        self.graph.rooms[777] = ('008',(8,0,64))
+        with self.assertRaisesRegex(ValueError,'含有 008'):
+            plan_early_106(self.graph,self.plan,self.state)
+        del self.graph.rooms[777]
+        self.state.room_events[777,'008'] = (0,0,0)
+        with self.assertRaisesRegex(ValueError,'含有 008'):
+            plan_early_106(self.graph,self.plan,self.state)
+
+    def test_native_opening_cannot_cross_an_unexpected_active_sinkhole(self):
+        key_room = self.graph.room(self.plan['stages'][1])
+        choke = next(room for room,(name,_) in self.graph.rooms.items()
+                     if name=='room3_2' and room != self.hole)
+        self.assertNotEqual(key_room,choke)
+        self.state.room_events[choke,'106sinkhole'] = (1,0,0)
+        with self.assertRaisesRegex(ValueError,'没有连通'):
+            plan_early_106(self.graph,self.plan,self.state)
+
+    def test_unknown_seed_cannot_select_an_unlisted_route(self):
+        from steam_run import early_seed_route
+        with self.assertRaisesRegex(ValueError,'未收录'):
+            early_seed_route('../sprint-route')

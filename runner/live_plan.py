@@ -1,5 +1,6 @@
 """Reconcile a seed route with the room crossings in this actual Steam game."""
 from collections import defaultdict,deque
+from heapq import heappop, heappush
 
 AVOID_TRANSIT={'room049','room860','room2tunnel','room3storage','room2servers','lockroom2','lockroom3','room2gw','room2gw_b','room3gw','room2tesla','room2tesla_lcz','room2tesla_hcz'}
 
@@ -57,14 +58,24 @@ def plan_for_map(graph, original):
 
 def plan_early_106(graph, standard, state):
     """Replace the surveillance trip only after seeing this game's actual sinkhole."""
-    if graph.seed != 'QC000101010111H' or state.seed != graph.seed or state.graph_rev != graph.rev or standard['seed'] != graph.seed:
+    absent_008 = standard.get('require_absent_008',False)
+    if (not absent_008 and graph.seed != 'QC000101010111H') or state.seed != graph.seed or state.graph_rev != graph.rev or standard['seed'] != graph.seed:
         raise ValueError('提前走 106 需要指定实测种子、本局地图和同一版本的房间图')
     if '106sinkhole' not in state.capabilities:
         raise ValueError('本局观察器不能读取 106sinkhole，请使用当前版本重新编译')
     stages = list(standard['stages'])
-    index = next((i for i, s in enumerate(stages) if s['goal'] == 'release_lcz'), -1)
-    if index < 1 or index+1 >= len(stages) or stages[index-1]['goal'] != 'refine_omni_mask' or stages[index+1]['goal'] != 'contain_008':
-        raise ValueError('提前走 106 需要原路线依次经过 914、解除封锁和 008')
+    if absent_008 and (any(name == '008' for name, _ in graph.rooms.values())
+                       or any(event == '008' for _,event in state.room_events)):
+        raise ValueError('此候选的实机房间图或事件含有 008，不能采用缺 008 的路线')
+    if absent_008 and [s['goal'] for s in stages] != [
+        'pickup_mask_key1','pickup_key2','refine_omni_mask','early_106',
+        'remote_off','speak_079','remote_on','gate_a'
+    ]:
+        raise ValueError('缺 008 候选配置中的阶段次序有误')
+    branch = 'early_106' if absent_008 else 'release_lcz'
+    index = next((i for i, s in enumerate(stages) if s['goal'] == branch), -1)
+    if index < 1 or index+1 >= len(stages) or stages[index-1]['goal'] != 'refine_omni_mask' or stages[index+1]['goal'] != ('remote_off' if absent_008 else 'contain_008'):
+        raise ValueError('提前走 106 的前后路线阶段与当前模式不符')
     holes = {room for room, event in state.room_events if event == '106sinkhole'
              and room in graph.rooms and graph.rooms[room][0] in ('room3', 'room3_2', 'room4')
              and graph.rooms[room][1][2] >= 104}
@@ -77,22 +88,58 @@ def plan_early_106(graph, standard, state):
 
     def shortest(start, destinations, minimum_z, forbidden):
         previous = {start: None}
-        queue = deque([start])
+        costs = {start: 0}
+        queue = [(0,graph.rooms[start][1],start)]
         while queue:
-            room = queue.popleft()
+            cost, _, room = heappop(queue)
+            if cost != costs[room]:
+                continue
             if room in destinations:
                 path = []
                 while room is not None:
                     path.append(room_point(graph, room))
                     room = previous[room]
                 return path[::-1]
-            for other in sorted(neighbors[room], key=lambda r: graph.rooms[r][1]):
+            for other in neighbors[room]:
                 name, pos = graph.rooms[other]
-                if other in previous or pos[2] < minimum_z or name in forbidden:
+                if pos[2] < minimum_z or name in forbidden or (other in holes and other not in destinations):
                     continue
+                step = 8 if name.startswith('room2tesla') else 1
+                new_cost = cost+step
+                if new_cost >= costs.get(other,float('inf')):
+                    continue
+                costs[other] = new_cost
                 previous[other] = room
-                queue.append(other)
+                heappush(queue,(new_cost,pos,other))
         raise ValueError('实机路点没有连通提前走 106 所需的房间')
+
+    if absent_008:
+        # Keep the ranked path if the original game's doors, rooms and sinkholes
+        # agree. Rebuild a changed leg from the actual start of that leg.
+        forbidden = (AVOID_TRANSIT - {'room2tesla','room2tesla_lcz','room2tesla_hcz'}) | {'room966','testroom'}
+        here = graph.room(standard['spawn'])
+        for i, stage in enumerate(stages):
+            if i == index+1:
+                here = tunnel
+            destinations = holes if i == index else {r for r,(name,_) in graph.rooms.items()
+                                                     if name.casefold() == stage['room'].casefold()}
+            minimum_z = 104 if i <= index else 0
+            banned = forbidden | ({'checkpoint1'} if i <= index else set())
+            try:
+                hops = [graph.room(p) for p in stage['path']]
+            except ValueError:
+                hops = []
+            valid = (hops and hops[0] == here and hops[-1] in destinations
+                     and all(b in neighbors[a] for a,b in zip(hops,hops[1:]))
+                     and all(graph.rooms[r][0] not in banned and graph.rooms[r][1][2] >= minimum_z for r in hops)
+                     and not any(r in holes for r in hops[:-1]))
+            path = [room_point(graph,r) for r in hops] if valid else shortest(here,destinations,minimum_z,banned)
+            here = graph.room(path[-1])
+            stages[i] = dict(stage,**path[-1],path=path,crossings=len(path)-1)
+            if i == index:
+                stages[i]['exit'] = room_point(graph,tunnel)
+        return dict(standard, source='live Steam waypoints and native SCP-106 events',
+                    native_008_absent=True, stages=stages,crossings=sum(s['crossings'] for s in stages))
 
     incoming = shortest(graph.room(stages[index-1]), holes, 104, AVOID_TRANSIT | {'checkpoint1'})
     outgoing = shortest(tunnel, {graph.room(stages[index+1])}, 56, AVOID_TRANSIT | {'checkpoint2'})
