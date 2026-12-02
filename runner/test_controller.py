@@ -455,6 +455,29 @@ class Checks(unittest.TestCase):
         self.assertFalse(pilot.wait_for_surveillance_049(state))
         self.assertTrue(pilot.remember['surveillance_049_clear'])
 
+    def test_049_retreat_must_clear_footstep_range_and_can_be_revoked_by_the_pillar(self):
+        pilot = Pilot(Mock(frame_timeout=0), None,
+                      SimpleNamespace(rooms={3:('room2sl',(32,0,120))}), None)
+        pilot.walk = Mock()
+        lower = SimpleNamespace(pos=(33.875,0,117.5))
+        upper = SimpleNamespace(pos=(34.125,1.875,121))
+        state = SimpleNamespace(pos=(36.774,2.177,123.138), room_id=3, crouch=True,
+            roomdoors={0:5,1:6}, doors={5:lower,6:upper}, events={'room2sl':(1,6,0)},
+            npcs=[(10,(32.02,.201,124.51),2,0,False)])
+        self.assertTrue(pilot.wait_for_surveillance_049(state))
+        self.assertNotIn('surveillance_049_clear',pilot.remember)
+        state.npcs=[]
+        self.assertFalse(pilot.wait_for_surveillance_049(state))
+        state.pos=(37.30,2.177,123.12)
+        state.events['room2sl']=(1,7,0)
+        state.npcs=[(10,(32.02,.201,124.96),2,0,False)]
+        self.assertTrue(pilot.wait_for_surveillance_049(state))
+        self.assertNotIn('surveillance_049_clear',pilot.remember)
+        pilot.walk.assert_called_with(state,[36.6,2.177,123.16],False)
+        pilot.remember['surveillance_049_clear']=True
+        state.pos=(37.99,2.177,119.15)
+        self.assertFalse(pilot.wait_for_surveillance_049(state))
+
     def test_049_cover_approach_uses_two_ends_of_the_post_in_rotated_room(self):
         def world(x, y, z):
             return [80+z,y,80-x]

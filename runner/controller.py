@@ -675,23 +675,23 @@ class Pilot:
 
     def wait_for_surveillance_049(self, s):
         event = s.events.get('room2sl')
-        if (not event or event[2] != 0 or event[1] < 1
-                or self.remember.get('surveillance_049_clear')):
+        if not event or event[2] != 0 or event[1] < 1:
             return False
         lower = s.doors.get(s.roomdoors.get(0))
         upper = s.doors.get(s.roomdoors.get(1))
         if not lower or not upper or s.pos[1] < upper.pos[1] - .45:
             return False
-        doctors = [(pos, state) for kind, pos, state, idle, visible in s.npcs
-                   if kind == 10 and not idle]
-        # EventState2=7 may mean a live pursuit. Wait for an actual retreat
-        # down and away from the stairwell, or for the NPC to leave observation.
+        doctors = [pos for kind, pos, state, idle, visible in s.npcs if kind == 10 and not idle]
+        # Exiting cover can produce footsteps audible through walls. In the
+        # real run the doctor was seven units from the stair door but still
+        # only five from the player. Stock hearing extends to 8 + 4 on sprint.
         if event[1] >= 6 and all(pos[1] < lower.pos[1] + .8
-                and flat(pos, lower.pos) > (11.0 if event[1] == 7 and state == 2 else 7.0)
-                for pos, state in doctors):
-            self.remember['surveillance_049_clear'] = True
-            self.route.clear()
-            self.last_path_at = 0
+                and flat(pos, lower.pos) > 11 and flat(pos, s.pos) > 12
+                for pos in doctors):
+            if not self.remember.get('surveillance_049_clear'):
+                self.remember['surveillance_049_clear'] = True
+                self.route.clear()
+                self.last_path_at = 0
             return False
         origin = self.graph.rooms[s.room_id][1]
         dx, dz = upper.pos[0]-lower.pos[0], upper.pos[2]-lower.pos[2]
@@ -707,6 +707,14 @@ class Pilot:
             p[1] = upper.pos[1]+.302
             return p
 
+        cover = room_point(4.6, 3.16)
+        if self.remember.get('surveillance_049_clear'):
+            # A newly active pursuit can invalidate the prior retreat while
+            # still beside the post. Never send someone on the stairs back up.
+            if event[1] != 7 or flat(s.pos, cover) > 1.1:
+                return False
+            self.remember.pop('surveillance_049_clear')
+            self.remember['surveillance_cover_path'] = deque([cover])
         local_x = x_sign*(s.pos[x_axis]-origin[x_axis])
         self.detail = 'taking cover while 049 searches surveillance'
         if local_x < 2.45:
@@ -721,7 +729,6 @@ class Pilot:
         # of the post, then stay quiet until the doctor's return trip is clear.
         if 'surveillance_cover_path' not in self.remember:
             side = 6.0 if local_x > 4.6 else 2.75
-            cover = room_point(4.6, 3.16)
             approach = [] if flat(s.pos, cover) < .23 else [
                 room_point(side, 1.0), room_point(side, 3.12), cover]
             self.remember['surveillance_cover_path'] = deque(approach)
