@@ -1,0 +1,154 @@
+{
+  "map_seed": "QC000101010111H",
+  "run_type": "development_one_life",
+  "same_game_process": true,
+  "input_client_reconnected": true,
+  "saved_or_loaded": false,
+  "checkpoint1_samples": [
+    {
+      "seq": 18639,
+      "room": "checkpoint1",
+      "player_position": [
+        87.88266,
+        0.30200002,
+        99.992096
+      ],
+      "two_level_3_doors_open": [
+        false,
+        false
+      ]
+    },
+    {
+      "seq": 18766,
+      "room": "checkpoint1",
+      "player_position": [
+        87.76725,
+        0.30200002,
+        96.85376
+      ],
+      "two_level_3_doors_open": [
+        true,
+        true
+      ]
+    }
+  ],
+  "room_entry": {
+    "seq": 19237,
+    "room": "008",
+    "player_position": [
+      87.965225,
+      0.30200002,
+      91.99474
+    ]
+  },
+  "sample_fields": [
+    "seq",
+    "selected_item",
+    "has_hazmatsuit",
+    "worn_gas_mask",
+    "008_event_state",
+    "008_glass_event",
+    "outer_door_open",
+    "inner_door_open",
+    "observation_door_locked",
+    "kill_timer"
+  ],
+  "samples": [
+    [
+      20288,
+      "hazmatsuit",
+      true,
+      2,
+      1,
+      0,
+      1,
+      0,
+      1,
+      0.0
+    ],
+    [
+      20631,
+      "",
+      true,
+      0,
+      1,
+      0,
+      1,
+      0,
+      1,
+      0.0
+    ],
+    [
+      21103,
+      "",
+      true,
+      0,
+      1,
+      0,
+      0,
+      1,
+      1,
+      0.0
+    ],
+    [
+      21855,
+      "",
+      true,
+      0,
+      2,
+      0,
+      0,
+      1,
+      1,
+      0.0
+    ],
+    [
+      21859,
+      "",
+      true,
+      0,
+      2,
+      0,
+      0,
+      1,
+      0,
+      0.0
+    ],
+    [
+      22215,
+      "",
+      false,
+      0,
+      2,
+      0,
+      0,
+      1,
+      0,
+      0.0
+    ],
+    [
+      22230,
+      "",
+      false,
+      2,
+      2,
+      0,
+      0,
+      1,
+      0,
+      0.0
+    ]
+  ],
+  "seal_position": [
+    86.85975,
+    0.30200002,
+    86.8923
+  ],
+  "controller_stage": {
+    "seq": 22227,
+    "stage_number": 5,
+    "goal": "contain_008",
+    "room": "008"
+  },
+  "native_A1_receipt": false
+}
