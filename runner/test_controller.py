@@ -688,6 +688,24 @@ class Checks(unittest.TestCase):
         self.assertFalse(pilot.contain_008(state))
         pilot.manipulate.assert_called_once_with(state,'lid','y',1)
 
+    def test_008_returns_through_the_interlocked_airlock_from_the_chamber_side(self):
+        pilot=Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.walk, pilot.button=Mock(),Mock()
+        outer=SimpleNamespace(pos=(86.84375,0,90.625),open=False,swing=0)
+        inner=SimpleNamespace(pos=(86.84375,0,88.5625),open=True,swing=180)
+        state=SimpleNamespace(pos=(86.85,.302,88.16),doors={10:outer,11:inner},roomdoors={0:10,1:11})
+        self.assertTrue(pilot.leave_008(state))
+        pilot.walk.assert_called_with(state,[86.84375,.302,89.1925],False)
+        state.pos=(86.85,.302,89.04)
+        self.assertTrue(pilot.leave_008(state))
+        pilot.button.assert_called_once_with(state,11,close=True)
+        outer.open,outer.swing,inner.open,inner.swing=True,180,False,0
+        state.pos=(86.85,.302,90.28)
+        self.assertTrue(pilot.leave_008(state))
+        pilot.walk.assert_called_with(state,[86.84375,.302,91.255],False)
+        state.pos=(86.85,.302,91.1)
+        self.assertFalse(pilot.leave_008(state))
+
     def test_008_suit_is_worn_before_lid_and_removed_before_selecting_a_card(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.find_008_suit, pilot.equip, pilot.manipulate = Mock(), Mock(), Mock()

@@ -689,7 +689,7 @@ class Pilot:
         elif not s.crouch and s.eye[1] - suit[1] > .8:
             self.io.tap('crouch')
 
-    def cross_008_airlock(self, s, slot):
+    def cross_008_airlock(self, s, slot, reverse=False):
         outer = s.doors.get(s.roomdoors.get(0))
         inner = s.doors.get(s.roomdoors.get(1))
         if not outer or not inner:
@@ -697,6 +697,8 @@ class Pilot:
         axis = 0 if abs(inner.pos[0]-outer.pos[0]) > abs(inner.pos[2]-outer.pos[2]) else 2
         along = 2-axis
         sign = math.copysign(1,inner.pos[axis]-outer.pos[axis])
+        if reverse:
+            sign = -sign
         door_id = s.roomdoors[slot]
         door = s.doors[door_id]
         progress = sign*(s.pos[axis]-door.pos[axis])
@@ -718,6 +720,22 @@ class Pilot:
             return True
         self.remember['crossing_doorway'] = (door_id,axis,sign)
         return self.cross_open_door(s)
+
+    def leave_008(self, s):
+        outer = s.doors.get(s.roomdoors.get(0))
+        inner = s.doors.get(s.roomdoors.get(1))
+        if not outer or not inner:
+            return False
+        self.detail = 'leaving the sealed 008 chamber'
+        if self.cross_008_airlock(s,1,reverse=True):
+            return True
+        if not outer.open and inner.open:
+            # The outer card reader exists only in the lobby. From the
+            # changing room, close the inner door to open its linked partner.
+            self.detail = 'closing the inner airlock to open the outer door'
+            self.button(s,s.roomdoors[1],close=True)
+            return True
+        return self.cross_008_airlock(s,0,reverse=True)
 
     def contain_008(self, s):
         suit = 'hazmatsuit'
@@ -931,6 +949,8 @@ class Pilot:
     def step(self,s,stage):
         goal=stage['goal']
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
+            return False
+        if s.room == '008' and goal == 'remote_off' and self.leave_008(s):
             return False
         if s.room == 'start' and self.wait_for_start_scene(s):
             return False
