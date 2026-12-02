@@ -67,6 +67,7 @@ Function CBSnapshot()
 	WriteLine f,"player"+t+CBPos(Collider)+t+Str(EntityYaw(Collider,True))+t+Str(user_camera_pitch)+t+Str(r\obj)+t+r\RoomTemplate\Name+t+CBPos(Camera)
 	WriteLine f,"status"+t+Str(Stamina)+t+Str(BlinkTimer)+t+Str(KillTimer)+t+SelectedEnding+t+Str(InvOpen)+t+sel+t+Str(RemoteDoorOn)+t+Str(WearingGasMask)+t+Str(Contained106)+t+Str(MenuOpen)+t+Str(GodMode)+t+Str(NoClip)+t+Str(Playable)+t+Str(GrabbedEntity)+t+Str(Crouch)+t+Str(MouseSens)+t+Str(InvertMouse)
 	WriteLine f,"closest"+t+Str(ci)+t+Str(cd)+t+Str(ClosestButton)
+	WriteLine f,"hazmat"+t+Str(WearingHazmat)
 	For i=0 To MaxItemAmount-1
 		If Inventory(i)<>Null Then WriteLine f,"inv"+t+Str(i)+t+Inventory(i)\itemtemplate\tempname
 	Next
@@ -74,7 +75,7 @@ Function CBSnapshot()
 		If it\Picked=False And it\collider<>0 Then
 			Local itemtype$=it\itemtemplate\tempname
 			If it\itemtemplate\name="Mastercard" Then itemtype="mastercard"
-			If Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hand" Or itemtype="mastercard" Then
+			If Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hazmatsuit" Or itemtype="hand" Or itemtype="mastercard" Then
 				Local canSee%=False
 				If EntityDistance(Camera,it\collider)<4.0 Then canSee=EntityVisible(Camera,it\collider)
 				WriteLine f,"item"+t+Str(it\collider)+t+itemtype+t+CBPos(it\collider)+t+Str(canSee)

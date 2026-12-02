@@ -305,6 +305,59 @@ class Checks(unittest.TestCase):
         pilot.button.assert_not_called()
         pilot.go.assert_called_once_with(state, door.pos, 5, .8)
 
+    def test_008_suit_is_worn_before_lid_and_removed_before_selecting_a_card(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.find_008_suit, pilot.equip, pilot.manipulate = Mock(), Mock(), Mock()
+        state = SimpleNamespace(events={'008': (1,0,0)}, doors={}, roomdoors={},
+                                inv={'supergasmask': 3}, selected='', mask=2, hazmat=0)
+        self.assertFalse(pilot.contain_008(state))
+        pilot.find_008_suit.assert_called_once_with(state)
+        state.inv['hazmatsuit'] = 4
+        state.selected = 'hazmatsuit'
+        self.assertFalse(pilot.contain_008(state))
+        pilot.equip.assert_called_with(state, 'hazmatsuit')
+        pilot.manipulate.assert_not_called()
+        state.mask, state.hazmat, state.selected = 0, 1, ''
+        self.assertFalse(pilot.contain_008(state))
+        pilot.manipulate.assert_called_once_with(state, 'lid', 'y', 1)
+        state.events['008'] = (2,1,0)
+        self.assertFalse(pilot.contain_008(state))
+        pilot.equip.assert_called_with(state, 'hazmatsuit')
+        # At the end of the removal animation the game drops the suit.
+        del state.inv['hazmatsuit']
+        state.hazmat = 0
+        self.assertFalse(pilot.contain_008(state))
+        pilot.equip.assert_called_with(state, 'supergasmask')
+        state.mask = 2
+        self.assertTrue(pilot.contain_008(state))
+
+    def test_008_old_observer_requires_unlock_when_it_misses_sealed_event(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.find_008_suit, pilot.equip, pilot.manipulate = Mock(), Mock(), Mock()
+        door = SimpleNamespace(locked=True)
+        state = SimpleNamespace(events={'008': (1,0,0)}, doors={5:door},roomdoors={2:5},
+                                inv={'hazmatsuit':2},selected='',mask=0)
+        self.assertFalse(pilot.contain_008(state))
+        pilot.manipulate.assert_called_once_with(state,'lid','y',1)
+        del state.events['008']
+        del state.inv['hazmatsuit']
+        state.mask = 2
+        self.assertFalse(pilot.contain_008(state))
+        door.locked = False
+        self.assertTrue(pilot.contain_008(state))
+
+    def test_008_old_ground_suit_is_located_from_rotated_airlock(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.go, pilot.aim = Mock(return_value=True), Mock()
+        # Approaching a room rotated 90 degrees: local +Z points east.
+        state = SimpleNamespace(items={},roomdoors={0:4,1:5},room_id=100,
+                                doors={4:SimpleNamespace(pos=(1,0,2)),
+                                       5:SimpleNamespace(pos=(3.0625,0,2))},
+                                closest_item=123,crouch=True,eye=(0,.5,0))
+        pilot.find_008_suit(state)
+        pilot.go.assert_called_once_with(state,(1+276/256,.05,2+372/256),100,.44)
+        pilot.io.click_target.assert_called_once_with('item', None)
+
     def test_drag_respects_inverted_mouse_for_stock_008(self):
         for invert, movement in ((0,90),(1,-90)):
             io = Mock(frame_timeout=0)

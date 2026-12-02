@@ -488,6 +488,73 @@ class Pilot:
         else:
             self.button(s,d_id,force=True)
 
+    def find_008_suit(self, s):
+        if any(name == 'hazmatsuit' for name, position in s.items.values()):
+            self.pickup(s, 'hazmatsuit', s.room_id, self.graph.rooms[s.room_id][1])
+            return
+        # Older observers list the stock hand target but omit ground suits.
+        # Resolve this room's rotation from its two authored airlock doors.
+        outer = s.doors.get(s.roomdoors.get(0))
+        inner = s.doors.get(s.roomdoors.get(1))
+        if not outer or not inner:
+            self.stop()
+            return
+        length = flat(outer.pos, inner.pos)
+        if length < .01:
+            self.stop()
+            return
+        zx = (inner.pos[0] - outer.pos[0]) / length
+        zz = (inner.pos[2] - outer.pos[2]) / length
+        # Outer door (296,-672) and suit (-76,-396), in room mesh units.
+        suit = (outer.pos[0] + (-372*zz + 276*zx)/256,
+                outer.pos[1] + .05, outer.pos[2] + (372*zx + 276*zz)/256)
+        if not self.go(s, suit, s.room_id, .44):
+            return
+        self.aim(s, suit)
+        if s.closest_item and s.closest_item not in s.items:
+            if time.monotonic() - self.last_click > .3:
+                self.last_click = time.monotonic()
+                self.io.click_target('item', self.game)
+        elif not s.crouch and s.eye[1] - suit[1] > .8:
+            self.io.tap('crouch')
+
+    def contain_008(self, s):
+        suit = 'hazmatsuit'
+        event = s.events.get('008')
+        if event is not None and event[0] in (0, 1):
+            self.remember['008_active'] = True
+        # Once sealed, the stock game unlocks the observation door, then
+        # deletes the event. An observer can miss the interval at state 2.
+        observation_door = s.doors.get(s.roomdoors.get(2))
+        sealed = (event is not None and event[0] == 2) or (
+            event is None and self.remember.get('008_active')
+            and observation_door and not observation_door.locked)
+        if sealed:
+            if suit in s.inv:
+                self.detail = 'removing hazmat suit after sealing 008'
+                self.equip(s, suit)
+                return False
+            if s.mask != 2:
+                self.equip(s, 'supergasmask')
+                return False
+            return True
+        if suit not in s.inv:
+            self.detail = 'collecting the hazmat suit at the 008 airlock'
+            self.find_008_suit(s)
+            return False
+        # Picking up a suit selects it and starts the actual donning animation.
+        # The stock game clears the previous mask only when dressing completes.
+        worn = getattr(s, 'hazmat', None)
+        if worn is None:
+            worn = s.mask == 0 and s.selected != suit
+        if not worn:
+            self.detail = 'putting on the hazmat suit'
+            self.equip(s, suit)
+            return False
+        self.detail = 'closing the 008 container in the hazmat suit'
+        self.manipulate(s, 'lid', 'y', 1)
+        return False
+
     def basement(self,s,room,anchor):
         if s.pos[1]>-8:
             if 'key4' in s.inv:
@@ -607,9 +674,7 @@ class Pilot:
                 return True
             self.manipulate(s,'lockdown','y',-1)
         elif goal=='contain_008':
-            if s.events.get('008',(0,))[0]==2:
-                return True
-            self.manipulate(s,'lid','y',1)
+            return self.contain_008(s)
         elif goal in ('remote_on','remote_off'):
             want=goal=='remote_on'
             if bool(s.remote)==want:

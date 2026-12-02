@@ -131,6 +131,7 @@ class State:
         self.display,self.input_keys,self.contacts = None,None,[]
         self.one_life_invalid = None
         self.last_hit_age_ms = None
+        self.hazmat = None
         for u in records[1:-1]:
             kind = u[0]
             if kind=='one_life_invalid':
@@ -142,6 +143,8 @@ class State:
                 self.ending,self.inv_open,self.selected=u[4],int(u[5]),u[6]
                 self.remote,self.mask,self.contained,self.menu,self.god,self.noclip,self.playable,self.grab,self.crouch=map(int,u[7:16])
                 self.sens,self.invert = float(u[16]),int(u[17])
+            elif kind=='hazmat':
+                self.hazmat = int(u[1])
             elif kind=='last_hit_age_ms':
                 self.last_hit_age_ms=int(u[1])
             elif kind=='closest':
