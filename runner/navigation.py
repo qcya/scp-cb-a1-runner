@@ -90,6 +90,40 @@ class Graph:
             raise ValueError(f"Live {stage['room']} is missing at scan location {target}")
         return closest
 
+    def route_after_pocket(self, state, destination):
+        """Rejoin the objective from the stock Perfect RNG exit in this game."""
+        from collections import deque
+        from live_plan import AVOID_TRANSIT, room_neighbors
+
+        tunnel = next((room for room, (name, _) in self.rooms.items() if name == 'tunnel'), None)
+        if tunnel is None or state.room_id != tunnel:
+            raise ValueError('口袋出口与本局的第一条重收容区隧道不符')
+        exclusions = set(AVOID_TRANSIT)
+        if any(name == '008' for name, _ in self.rooms.values()) and state.events.get('008', (0,))[0] != 2:
+            exclusions.add('checkpoint2')
+        if state.events.get('room2sl', (0, 0, 0))[2] != 0:
+            exclusions.add('checkpoint1')
+        neighbors = room_neighbors(self)
+        # The short western route crosses two readers and a narrow stair
+        # hairpin. A longer open passage lets a player escape a pursuing 106.
+        for forbidden in (exclusions | {'room966', 'testroom'}, exclusions):
+            previous = {tunnel: None}
+            queue = deque([tunnel])
+            while queue:
+                here = queue.popleft()
+                if here == destination:
+                    path = []
+                    while here is not None:
+                        path.append(here)
+                        here = previous[here]
+                    return path[::-1]
+                for other in sorted(neighbors[here], key=lambda r: self.rooms[r][1]):
+                    if other in previous or self.rooms[other][0] in forbidden:
+                        continue
+                    previous[other] = here
+                    queue.append(other)
+        raise ValueError('当前门禁状态下，没有从真实口袋出口返回目标的已知路线')
+
     def path(self, state, target, room, blocked, allowed_rooms=None):
         # Prefer a graph entry that the player can actually see, avoiding the
         # opposite side of a wall and nodes on a different floor.

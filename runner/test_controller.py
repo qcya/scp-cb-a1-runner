@@ -463,6 +463,38 @@ class Checks(unittest.TestCase):
         self.assertFalse(pilot.walk_pocket_exit(tunnel))
         pilot.walk.assert_called_once()
 
+    def test_unplanned_pocket_visit_replaces_its_stale_room_leg_once(self):
+        graph = Mock()
+        graph.room.return_value = 31
+        graph.route_after_pocket.return_value = [5, 11, 31]
+        pilot = Pilot(Mock(frame_timeout=0), None, graph, None)
+        pilot.leg = [19, 31]
+        pilot.remember['left_through_pocket'] = True
+        pilot.continue_door_card = Mock(return_value=True)
+        tunnel = SimpleNamespace(room_id=5, room='tunnel')
+        stage = {'goal': 'remote_off'}
+        for _ in range(2):
+            self.assertFalse(pilot.step(tunnel, stage))
+        self.assertEqual(pilot.leg, [5, 11, 31])
+        graph.route_after_pocket.assert_called_once_with(tunnel, 31)
+
+    def test_real_pocket_exit_rejoins_remote_off_without_the_two_western_reader_rooms(self):
+        graph = Graph(rows(Path(__file__).parent/'observed'/'Steam-branch-CB-map.tsv', 'graph'))
+        tunnel = next(r for r, (name, _) in graph.rooms.items() if name == 'tunnel')
+        destination = next(r for r, (name, _) in graph.rooms.items() if name == 'room2ccont')
+        state = SimpleNamespace(room_id=tunnel, events={'008': (2, 0, 0), 'room2sl': (1, 0, 0)})
+        route = graph.route_after_pocket(state, destination)
+        self.assertEqual((route[0], route[-1], len(route)-1), (tunnel, destination, 17))
+        names = {graph.rooms[r][0] for r in route}
+        self.assertIn('checkpoint2', names)
+        self.assertTrue(names.isdisjoint({'room966', 'testroom'}))
+        state.events['008'] = (1, 0, 0)
+        with self.assertRaisesRegex(ValueError, '门禁'):
+            graph.route_after_pocket(state, destination)
+        state.room_id = next(r for r, (name, _) in graph.rooms.items() if name == 'tunnel' and r != tunnel)
+        with self.assertRaisesRegex(ValueError, '出口'):
+            graph.route_after_pocket(state, destination)
+
     def test_966_uses_normal_sprint_for_a_nearby_pursuing_106(self):
         pilot=Pilot(Mock(frame_timeout=0),None,None,None)
         pilot.aim=Mock(return_value=(0,0))

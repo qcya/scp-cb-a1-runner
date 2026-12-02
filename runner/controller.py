@@ -192,6 +192,7 @@ class Pilot:
         self.remember.pop('centered_doorway',None)
         self.remember.pop('door_card',None)
         origin = self.graph.rooms[s.room_id][1]
+        self.remember['left_through_pocket'] = True
         self.detail = 'walking out through a pocket-dimension hallway'
         self.walk(s,(origin[0],s.pos[1],origin[2]+8))
         return True
@@ -1089,6 +1090,11 @@ class Pilot:
                 return result
         if self.walk_pocket_exit(s):
             return False
+        if self.remember.pop('left_through_pocket', False):
+            self.leg = self.graph.route_after_pocket(s, self.graph.room(stage))
+            if self.write:
+                self.write('route_after_pocket', sequence=s.sequence, goal=goal,
+                           rooms=[self.graph.rooms[r] for r in self.leg])
         if self.continue_door_card(s):
             return False
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
