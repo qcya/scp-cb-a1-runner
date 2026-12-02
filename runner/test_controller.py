@@ -203,6 +203,35 @@ class Checks(unittest.TestCase):
         pilot.aim.assert_called_once_with(state,(37.420387,.821,126.76252))
         pilot.io.click_target.assert_called_once_with('button',None)
 
+    def test_transit_door_tracks_the_statue_with_an_omni_and_an_occluded_camera(self):
+        # Native samples 16158 and 16439 at the x60 doorway.
+        graph=SimpleNamespace(rooms={1:('room2scps',(56,0,128)),2:('room2_4',(64,0,128))})
+        pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk=Mock()
+        door=SimpleNamespace(pos=(60,0,128),open=True,swing=180)
+        state=SimpleNamespace(room='room2scps',room_id=1,pos=(59.724,.302,127.62527),doors={7:door},
+                              inv={'key6'},npcs=[(1,(61.151817,.3213913,126.22754),0,0,False)])
+        self.assertTrue(pilot.watch_corridor(state,2))
+        self.assertTrue(pilot.remember['testroom_exit_watch'])
+        pilot.walk.assert_called_with(state,[59.724,.302,128],False)
+        state.pos=(59.724,.302,127.98)
+        self.assertTrue(pilot.watch_corridor(state,2))
+        pilot.walk.assert_called_with(state,[60.63,.302,128],False)
+        pilot.remember.clear()
+        door.open=False
+        self.assertFalse(pilot.watch_corridor(state,2))
+        self.assertFalse(pilot.remember.get('testroom_exit_watch'))
+
+    def test_transit_door_alignment_uses_the_rotated_room_pair(self):
+        graph=SimpleNamespace(rooms={1:('a',(40,0,96)),2:('b',(40,0,88))})
+        pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk=Mock()
+        door=SimpleNamespace(pos=(40,0,92),open=True,swing=180)
+        state=SimpleNamespace(room='a',room_id=1,pos=(40.38,.302,92.28),doors={7:door},
+                              npcs=[(1,(41.2,.32,90.9),0,0,False)])
+        self.assertTrue(pilot.watch_corridor(state,2))
+        pilot.walk.assert_called_with(state,[40,.302,92.28],False)
+
     def test_blink_before_opening_the_testroom_reader(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         door = SimpleNamespace(pos=(37.5, 0, 127.0625), card=1, open=False)

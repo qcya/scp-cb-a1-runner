@@ -139,6 +139,43 @@ class Pilot:
                 return None
         return active
 
+    def watch_corridor(self, s, next_room):
+        npc = next(((pos,visible) for kind,pos,state,idle,visible in s.npcs
+                    if kind==1 and not idle and abs(pos[1]-s.pos[1])<2.4), None)
+        if npc is None:
+            return False
+        statue, visible = npc
+        origin = self.graph.rooms[s.room_id][1]
+        destination = self.graph.rooms[next_room][1]
+        axis = 0 if abs(origin[0]-destination[0]) > abs(origin[2]-destination[2]) else 2
+        along = 2-axis
+        sign = math.copysign(1,destination[axis]-origin[axis])
+        midpoint = tuple((v+w)/2 for v,w in zip(origin,destination))
+        door = next((d for d in s.doors.values() if flat(midpoint,d.pos)<.12
+                     and abs(d.pos[1]-s.pos[1])<.85), None)
+        if visible and math.dist(s.pos,statue)<10:
+            self.remember['testroom_exit_watch'] = True
+        if not door or not door.open:
+            return False
+        progress = sign*(s.pos[axis]-door.pos[axis])
+        if not -1.6 < progress < .32 or abs(s.pos[along]-door.pos[along])>1.0:
+            return False
+        # At the native room2scps threshold the jamb occluded the camera ray
+        # even though the awake statue was within two metres beyond the door.
+        if sign*(statue[axis]-door.pos[axis])>0 and flat(door.pos,statue)<3.0:
+            self.remember['testroom_exit_watch'] = True
+        if door.swing<70 or self.testroom_statue(s) is None:
+            return False
+        # Eight-way movement while looking backwards can run along the jamb.
+        # Align entirely along the doorway first, then cross its plane.
+        target = list(door.pos)
+        target[1] = s.pos[1]
+        align = progress < .1 and abs(s.pos[along]-door.pos[along])>.07
+        target[axis] = s.pos[axis] if align else door.pos[axis]+sign*.63
+        self.detail = 'centering on the open doorway while watching 173'
+        self.walk(s,target,False)
+        return True
+
     def close_testroom_exit(self, s, stage):
         if not self.remember.get('testroom_exit_watch') or s.room == 'room2testroom2':
             return False
@@ -851,6 +888,8 @@ class Pilot:
             next_room=self.leg[current+1]
             self.allowed_rooms={s.room_id,next_room}
             self.detail='travelling via '+self.graph.rooms[next_room][0]
+            if goal not in ('pickup_mask_key1','pickup_key2') and self.watch_corridor(s,next_room):
+                return False
             self.go(s,self.graph.rooms[next_room][1],next_room)
             return False
         self.allowed_rooms={room}
