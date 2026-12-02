@@ -284,6 +284,34 @@ class Pilot:
                 self.io.click()
         return False
 
+    def continue_door_card(self, s):
+        pending = self.remember.get('door_card')
+        if pending is None:
+            return False
+        door_id,item,deadline = pending
+        door = s.doors.get(door_id)
+        now = time.monotonic()
+        self.stop()
+        # Selecting a keycard legitimately keeps the player stationary. The
+        # room966 waypoint must not expire while its inventory menu is open.
+        self.stationary_at,self.stationary_since = s.pos,now
+        valid = door is not None and not door.open and not door.locked and item in s.inv
+        if valid and (s.selected != item or s.inv_open) and now < deadline:
+            self.equip(s,item)
+            return True
+        if s.inv_open:
+            if now >= deadline + max(5,self.stall_window):
+                self.remember.pop('door_card')
+                raise TimeoutError(f'Could not close the inventory after selecting {item}')
+            if now-self.last_click >= .35:
+                self.last_click=now
+                self.io.tap('inventory')
+            return True
+        self.remember.pop('door_card')
+        if valid and s.selected != item:
+            raise TimeoutError(f'Could not select {item} for the door')
+        return False
+
     def reader_axis(self, s, door_id, offsets):
         # Authors moved readers away from the panel in these rooms. Resolve
         # the panel normal in this generated room's actual orientation.
@@ -361,6 +389,9 @@ class Pilot:
                 self.stop()
                 return False
             if not self.equip(s,tool):
+                now=time.monotonic()
+                self.remember['door_card'] = (door_id,tool,now+max(20,2*self.stall_window))
+                self.stationary_at,self.stationary_since = s.pos,now
                 return False
         if s.closest_door==door_id and ((not force and custom_axis is None) or s.closest_button==b):
             self.stop()
@@ -963,6 +994,8 @@ class Pilot:
 
     def step(self,s,stage):
         goal=stage['goal']
+        if self.continue_door_card(s):
+            return False
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
             return False
         if s.room == '008' and goal == 'remote_off' and self.leave_008(s):

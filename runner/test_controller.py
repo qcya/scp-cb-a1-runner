@@ -243,6 +243,43 @@ class Checks(unittest.TestCase):
         pilot.io.click.assert_called_once_with()
         pilot.io.click_target.assert_not_called()
 
+    def test_door_card_selection_finishes_before_replanning_a_stalled_waypoint(self):
+        pilot=Pilot(Mock(frame_timeout=0),None,None,None)
+        s=fixture(False,'key6')
+        s.buttons[21][91]=(1.1,.7,.5)
+        pilot.equip=Mock(return_value=False)
+        with mockpatch('controller.time.monotonic',return_value=100):
+            pilot.button(s,21)
+        self.assertIn('door_card',pilot.remember)
+        s.inv_open=1
+        with mockpatch('controller.time.monotonic',return_value=110):
+            self.assertFalse(pilot.step(s,{'goal':'remote_off'}))
+        pilot.equip.assert_called_with(s,'key6')
+        pilot.io.set_keys.assert_called_with([])
+        self.assertEqual(pilot.stationary_since,110)
+        s.inv_open,s.selected=0,'key6'
+        with mockpatch('controller.time.monotonic',return_value=111):
+            self.assertFalse(pilot.continue_door_card(s))
+        self.assertNotIn('door_card',pilot.remember)
+
+    def test_door_card_selection_cancels_when_the_door_disappears_and_bounds_failed_selection(self):
+        pilot=Pilot(Mock(frame_timeout=0),None,None,None)
+        s=fixture(False,'key6')
+        pilot.remember['door_card']=(21,'key6',50)
+        s.inv_open=1
+        door=s.doors.pop(21)
+        with mockpatch('controller.time.monotonic',return_value=20):
+            self.assertTrue(pilot.continue_door_card(s))
+        pilot.io.tap.assert_called_with('inventory')
+        s.inv_open=0
+        self.assertFalse(pilot.continue_door_card(s))
+        self.assertNotIn('door_card',pilot.remember)
+        s.doors[21]=door
+        pilot.remember['door_card']=(21,'key6',50)
+        with mockpatch('controller.time.monotonic',return_value=55):
+            with self.assertRaisesRegex(TimeoutError,'key6'):
+                pilot.continue_door_card(s)
+
     def test_use_a_door_behind_the_player_without_turning_or_releasing_mouselook(self):
         pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
         pilot.aim = Mock()
