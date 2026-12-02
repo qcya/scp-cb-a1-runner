@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from watch import active_token, archived_finish
+from watch import active_token, archived_finish, launch_command
+from steam_run import reference_directory, route_file
 from record_media import wcap_for
 
 
@@ -40,6 +41,40 @@ class RecordingReceipts(unittest.TestCase):
         self.assertIsNone(archived_finish(self.game, self.seed, 'b'*32, 0))
         (self.take / 'CB-gate-audio.tsv').unlink()
         self.assertIsNone(archived_finish(self.game, self.seed, self.token, 0))
+
+    def test_experimental_command_forwards_the_requested_strategy(self):
+        game = Path('work/run/game')
+        command = launch_command(game, None, True, 'PC011100000110T')
+        self.assertEqual(command[-2:], ['--early-106-seed','PC011100000110T'])
+        configured = json.loads(route_file(command[-1]).read_text('utf8'))
+        self.assertEqual(configured['seed'],'PC011100000110T')
+        self.assertEqual(launch_command(game,None,True,None)[-1], '--early-106')
+        self.assertNotIn('--early-106',launch_command(game,None,False,None))
+
+    def test_clips_are_matched_to_seed_and_mode_for_reference_and_replay(self):
+        path = self.take/'reference-candidate.json'
+        data = json.loads(path.read_text())
+        data.update(strategy='early_106',native_008_absent=True)
+        path.write_text(json.dumps(data))
+        kwargs = dict(early_106=True,without_008=True)
+        self.assertEqual(archived_finish(self.game,self.seed,self.token,0,**kwargs)[:2],(self.take,6000))
+        self.assertIsNone(archived_finish(self.game,'other-seed',self.token,0,**kwargs))
+        self.assertIsNone(archived_finish(self.game,self.seed,self.token,0,early_106=True))
+        path.rename(self.take/'result.json')
+        self.assertEqual(archived_finish(self.game,self.seed,self.token,0,**kwargs)[:2],(self.take,6000))
+        data.pop('native_008_absent')
+        (self.take/'result.json').write_text(json.dumps(data))
+        self.assertIsNone(archived_finish(self.game,self.seed,self.token,0))
+        self.assertEqual(archived_finish(self.game,self.seed,self.token,0,early_106=True)[:2],(self.take,6000))
+
+    def test_reference_storage_separates_standard_original_shortcut_and_candidates(self):
+        root=Path('work')
+        standard=reference_directory(root,'abc')
+        early=reference_directory(root,'abc',True)
+        a=reference_directory(root,'abc',True,'PC011100000110T')
+        b=reference_directory(root,'abc',True,'QC011001000111H')
+        self.assertEqual(standard,root/'references'/'abc')
+        self.assertEqual(len({standard,early,a,b}),4)
 
     def test_failed_attempt_cannot_be_cropped(self):
         (self.take / 'failure.txt').write_text('death')

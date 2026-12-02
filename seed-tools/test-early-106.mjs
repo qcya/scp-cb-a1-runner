@@ -15,6 +15,20 @@ for(const seed of ['PC011100000110T','PC110111001110z','QC011001000111H']){
     assert(s.path.every(p=>!holes.some(r=>r.gx===p.gx&&r.gy===p.gy)));
   }
 }
+const chosen=generateMap('PC011100000110T');
+const opening=predict(chosen).stages.slice(0,3);
+assert.deepEqual(opening.map(s=>s.goal),['pickup_mask_key1','pickup_key2','refine_omni_mask']);
+assert.deepEqual(opening.map(s=>s.crossings),[6,2,2]);
+const firstTest=opening[0].path.findIndex(p=>p.room==='room2testroom2');
+assert(firstTest>0 && firstTest<opening[0].path.length-1);
+assert.deepEqual(opening[0].path.slice(firstTest-1,firstTest+2).map(p=>[p.x,p.z]),[[56,128],[48,128],[40,128]]);
+const closets=chosen.rooms.find(r=>r.name==='room2closets');
+const test=chosen.rooms.find(r=>r.name==='room2testroom2');
+const machine=chosen.rooms.find(r=>r.name==='914');
+assert(['gasmask','key1'].every(item=>closets.items.some(i=>i.tempname===item)));
+assert(test.items.some(i=>i.tempname==='key2'));
+assert.deepEqual(test.doorMeta.map(d=>d.keycard),[1]);
+assert.deepEqual(machine.doorMeta.map(d=>d.keycard),[2]);
 assert.equal(placed008('QC000101010111H'),true);
 assert.equal(predict(generateMap('QC000101010111H')),null);
 for(let i=0;i<256;i++){

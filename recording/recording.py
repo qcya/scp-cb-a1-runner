@@ -113,7 +113,7 @@ class Recorder:
         self.monitor=None
         self.started_tick=self.ready_tick=self.observed_start=self.end_request=None
         self.metadata={'backend':'Windows.Graphics.Capture + game-process WASAPI loopback','cursor':'native Windows',
-                       'audio':'target process tree','master':None,'clip':None,'seed':seed}
+                       'audio':'target process tree','master':None,'clip':None,'requested_seed':seed,'seed':None}
 
     def prepare(self):
         if os.name!='nt' or sys.getwindowsversion().build<19041:
@@ -248,8 +248,11 @@ class Recorder:
                 proof = archived_proof()
                 if proof is not None:
                     evidence_dir, elapsed, receipt = proof
-                    self.metadata.update(run_token=receipt['run_token'],
+                    self.metadata.update(seed=receipt['seed'],run_token=receipt['run_token'],
+                                         strategy=receipt.get('strategy','standard'),
                                          verified_replay=bool(receipt.get('verified_replay')))
+                    if receipt.get('native_008_absent') is True:
+                        self.metadata['native_008_absent']=True
             # MP4 sample timestamps start at zero. The last emitted media timestamp
             # approximates the stop command. Real image matches refine this estimate.
             approx=(self.end_request-round(seconds*1000))&0xffffffff

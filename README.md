@@ -14,6 +14,8 @@ py -3 recording/watch.py --launch --out ".\my-takes\reference"
 
 这条命令会准备录制组件、启动新局并采集游戏画面和声音。拾取物品时显示 Windows 系统光标，右下角显示 FPS，左上角留给视频水印。`full.mkv` 保留完整采集。只有本局确实到达 A1 且音画校验通过，才会生成 `A1.mp4`。再次录制时请给 `--out` 换个新目录。[录制说明](recording/README.md)
 
+拍摄实验种子时，可直接运行 `py -3 recording/watch.py --launch --early-106-seed PC011100000110T --out ".\my-takes\early-no008"`。录制器会使用该种子的游戏记录核验结局。
+
 ## 单独运行或检查游戏
 
 1. 安装 Python 3.10 或更高版本，以及下方的免费 Steam 单人版。打开 Steam 游戏属性，在「游戏版本与测试版」中选择 `v1.3.11-speedrunning`。[Steam 官方下载及商店页](https://store.steampowered.com/app/2178380/)

@@ -14,6 +14,7 @@ from recording import Desktop, Recorder, winfunc
 from dialogue_integrity import verify_audio
 from record_media import native_start
 from runner_core import confirmed_opening, confirmed_settings, tape_status
+from steam_run import route_file
 from verify_run import result
 
 
@@ -30,7 +31,7 @@ def active_token(game, seed):
     return None
 
 
-def archived_finish(game, seed, token, timeout=8):
+def archived_finish(game, seed, token, timeout=8, *, early_106=False, without_008=False):
     """Only the immutable runner archive for the observed process may certify its clip."""
     if token is None:
         return None
@@ -52,6 +53,10 @@ def archived_finish(game, seed, token, timeout=8):
                 proof = json.loads(path.read_text('utf-8'))
                 if (proof.get('run_token'), proof.get('seed'), proof.get('ending'),
                     proof.get('one_life'), proof.get('loaded_saves')) != (token, seed, 'A1', True, 0):
+                    continue
+                if proof.get('strategy','standard') != ('early_106' if early_106 else 'standard'):
+                    continue
+                if proof.get('native_008_absent', False) is not without_008:
                     continue
                 _, elapsed = result(attempt / 'CB-race.tsv', seed)
                 if (elapsed != proof.get('wall_ms') or native_start(attempt, seed, elapsed) is None
@@ -118,11 +123,25 @@ def wait_for_game(binary, timeout, launcher=None):
     raise TimeoutError("未等到指定工作目录下的游戏成为前台窗口")
 
 
+def launch_command(game, steam_dir, early_106, early_seed):
+    entry = Path(__file__).resolve().parents[1] / 'runner' / '__main__.py'
+    command = [sys.executable, str(entry), '--work', str(game.parent.parent)]
+    if steam_dir:
+        command.extend(['--game', str(steam_dir.resolve())])
+    if early_seed:
+        command.extend(['--early-106-seed', early_seed])
+    elif early_106:
+        command.append('--early-106')
+    return command
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", type=Path, help="运行器工作副本中的 game 目录")
     parser.add_argument("--out", required=True, type=Path, help="本次录制的空输出目录")
     parser.add_argument("--launch", action="store_true", help="录制器准备好后自动启动本仓库的运行器")
+    parser.add_argument("--early-106", action="store_true", help="选择从原始种子陷坑解除封锁的实验路线")
+    parser.add_argument("--early-106-seed", metavar="SEED", help="选择指定缺 008 候选的录制与回执")
     parser.add_argument("--steam-dir", type=Path, help="与 --launch 同用，指定 Steam 安装的游戏目录")
     parser.add_argument("--timeout", type=int, default=900, help="等待游戏窗口的秒数")
     parser.add_argument("--width", type=int, default=1280)
@@ -140,7 +159,8 @@ def main():
     output = args.out.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         parser.error("请选择新的或空的录制目录")
-    seed = "QC000101010111H"
+    seed = json.loads(route_file(args.early_106_seed).read_text("utf-8"))["seed"]
+    early = args.early_106 or bool(args.early_106_seed)
     recorder = Recorder(output, game, seed, args.width, args.height)
     recorder.prepare()
     process = None
@@ -149,10 +169,7 @@ def main():
     try:
         print("录制器已就绪，正在等游戏窗口。", flush=True)
         if args.launch:
-            entry = Path(__file__).resolve().parents[1] / "runner" / "__main__.py"
-            command = [sys.executable, str(entry), "--work", str(game.parent.parent)]
-            if args.steam_dir:
-                command.extend(["--game", str(args.steam_dir.resolve())])
+            command = launch_command(game, args.steam_dir, early, args.early_106_seed)
             launcher = subprocess.Popen(command)
         process = wait_for_game((game / "SCP-A1.exe").resolve(), args.timeout, launcher)
         recorder.attach(process, timeout=args.timeout)
@@ -160,12 +177,15 @@ def main():
             while process.poll() is None:
                 if token is None:
                     token = active_token(game, seed)
+                    if token is not None:
+                        recorder.metadata['seed'] = seed
                 time.sleep(0.1)
         except KeyboardInterrupt:
             token = None
     finally:
         try:
-            metadata = recorder.finish(archived_proof=lambda: archived_finish(game, seed, token))
+            metadata = recorder.finish(archived_proof=lambda: archived_finish(
+                game, seed, token, early_106=early, without_008=bool(args.early_106_seed)))
         finally:
             if process is not None:
                 process.close()

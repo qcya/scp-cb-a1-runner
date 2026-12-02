@@ -47,15 +47,23 @@ def early_seed_route(seed):
     return available[seed]
 
 
+def route_file(early_seed=None):
+    return early_seed_route(early_seed) if early_seed else Path(__file__).parent/'seeds'/'sprint-route.json'
+
+
+def reference_directory(work, code_hash, early_106=False, early_seed=None):
+    suffix = '-early-106-'+early_seed if early_seed else ('-early-106' if early_106 else '')
+    return work/'references'/(code_hash+suffix)
+
+
 def run_steam(game,work,binary,slow,early_106=False,early_seed=None):
     import hashlib,json,msvcrt
     work.mkdir(parents=True,exist_ok=True)
-    route=early_seed_route(early_seed) if early_seed else Path(__file__).parent/'seeds'/'sprint-route.json'
+    route=route_file(early_seed)
     early_106=early_106 or bool(early_seed)
     seed=json.loads(route.read_text(encoding='utf8'))['seed']
     code_hash=hashlib.sha256(binary.read_bytes()).hexdigest()
-    strategy_key='-early-106-'+early_seed if early_seed else ('-early-106' if early_106 else '')
-    reference=work/'references'/(code_hash+strategy_key)
+    reference=reference_directory(work,code_hash,early_106,early_seed)
     def new_attempt():
         tag=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         return work/'attempts'/tag
