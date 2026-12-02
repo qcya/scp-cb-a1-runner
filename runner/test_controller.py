@@ -866,6 +866,75 @@ class Checks(unittest.TestCase):
         self.assertEqual(stand[0],suit_side[0])
         self.assertAlmostEqual(stand[2],suit_side[2]+.28)
 
+    def test_079_chamber_follows_both_readers_and_the_walkable_stair_lane(self):
+        graph=Graph(rows(Path(__file__).parent/'observed'/'Steam-branch-CB-map.tsv','graph'))
+        room=graph.room({'room':'room079','gx':15,'gy':7})
+        pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk=Mock()
+        pilot.button=Mock()
+        pilot.stop=Mock()
+        doors={w.door:SimpleNamespace(room=room,pos=w.pos,card=card,open=False,swing=0,locked=False)
+               for w in graph.ways.values() if w.room==room and w.door
+               for card in [{944:4,945:3,946:-1}[w.door]]}
+        s=SimpleNamespace(room_id=room,pos=(120,.302,56),doors=doors,roomdoors={0:945},visible={356})
+        s.can_use=lambda door:door.card in (3,4)
+        computer=(117.375,-2.1875,48.75)
+        self.assertEqual(graph.path(s,computer,room,{},{room}),[])
+        visited=[]
+        def drive(leaving):
+            for _ in range(40):
+                pilot.walk.reset_mock()
+                pilot.button.reset_mock()
+                if pilot.walk_079(s,leaving):
+                    return
+                if pilot.button.called:
+                    handle=pilot.button.call_args.args[1]
+                    doors[handle].open=True
+                    doors[handle].swing=180
+                    visited.append(handle)
+                else:
+                    s.pos=pilot.walk.call_args.args[1]
+                    visited.append((s.pos[0],s.pos[2]))
+            self.fail('did not traverse the chamber')
+        drive(False)
+        self.assertEqual([handle for handle in visited if isinstance(handle,int)],[944,945])
+        self.assertIn((122.7,50.875),visited)
+        self.assertLess(((s.pos[0]-computer[0])**2+(s.pos[2]-computer[2])**2)**.5,2.8)
+        for door in doors.values():
+            door.open=False
+        visited.clear()
+        drive(True)
+        self.assertEqual([handle for handle in visited if isinstance(handle,int)],[945,944])
+        self.assertEqual((s.pos[0],s.pos[2]),(123.45,56.0))
+
+    def test_079_rotated_room_keeps_the_first_approach_before_the_outer_reader(self):
+        pilot=Pilot(Mock(frame_timeout=0),None,SimpleNamespace(rooms={6:('room079',(16,0,72))}),None)
+        pilot.walk=Mock()
+        s=SimpleNamespace(room_id=6,pos=(16,.3,72),roomdoors={0:8},doors={
+            7:SimpleNamespace(room=6,pos=(16,-1.75,67.5625),card=4),
+            8:SimpleNamespace(room=6,pos=(10.3125,-1.75,68.1875),card=3)})
+        self.assertFalse(pilot.walk_079(s))
+        self.assertEqual(pilot.walk.call_args.args[1],(16.0,.3,68.55))
+
+    def test_gatea_outer_grade_five_shutter_precedes_the_elevator(self):
+        graph=Graph(rows(Path(__file__).parent/'observed'/'Steam-branch-CB-map.tsv','graph'))
+        room=graph.room({'room':'gateaentrance','gx':15,'gy':1})
+        pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.button=Mock()
+        pilot.lift=Mock()
+        door=SimpleNamespace(open=False,swing=0,card=5)
+        s=SimpleNamespace(room_id=room,room='gateaentrance',doors={1021:door},
+                          roomdoors={1:1021},pos=(120,.301,11.7),visible={792})
+        s.can_use=lambda door:True
+        self.assertNotIn(826,graph.path(s,(115.90625,0,6),room,{},{room}))
+        stage={'room':'gateaentrance','gx':15,'gy':1,'goal':'gate_a'}
+        pilot.step(s,stage)
+        pilot.button.assert_called_once_with(s,1021)
+        pilot.lift.assert_not_called()
+        door.open,door.swing=True,180
+        pilot.step(s,stage)
+        pilot.lift.assert_called_once_with(s,0)
+
     def test_079_panel_normal_comes_from_entrance_even_when_readers_line_up(self):
         graph = SimpleNamespace(rooms={3:('room079',(120,0,56))})
         pilot = Pilot(Mock(frame_timeout=0), None, graph, None)

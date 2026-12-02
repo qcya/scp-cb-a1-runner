@@ -716,6 +716,56 @@ class Pilot:
                 return False
         return False
 
+    def walk_079(self, s, leaving=False):
+        # The computer's two closest NPC nodes have no neighbors. Follow
+        # the physical corridor and the left lane of the stairs instead.
+        outer = next(((i,d) for i,d in s.doors.items()
+                      if d.room == s.room_id and d.card == 4), None)
+        inner_id = s.roomdoors.get(0)
+        if not outer or inner_id not in s.doors:
+            self.detail = 'waiting for SCP-079 chamber readers'
+            self.stop()
+            return False
+        outer_id, entrance = outer
+        origin = self.graph.rooms[s.room_id][1]
+        radius = flat(origin, entrance.pos)
+        if radius < 1:
+            raise ValueError('Invalid SCP-079 outer reader position')
+        fx = (entrance.pos[0]-origin[0])/radius
+        fz = (entrance.pos[2]-origin[2])/radius
+        # Local right/forward coordinates in room079_opt.rmesh. The -1
+        # hand scanner is a side branch. Both centerline readers take Omni.
+        steps = [(0,3.45,None),(0,4.4375,outer_id),(0,5.3,None),
+                 (0,6.35,None),(5.6875,6.35,None),(5.6875,4.7,None),
+                 (5.6875,3.8125,inner_id),(5.6875,3.23,None),
+                 (5.125,2.70,None),(5.125,-1.15,None)]
+        if leaving:
+            steps = steps[-2::-1]
+        key = '079_return_step' if leaving else '079_entry_step'
+        index = self.remember.get(key,0)
+        while index < len(steps):
+            right, forward, reader = steps[index]
+            point = (origin[0]+fx*forward+fz*right, s.pos[1],
+                     origin[2]+fz*forward-fx*right)
+            if reader is not None:
+                door = s.doors[reader]
+                if not door.open:
+                    self.detail = 'opening SCP-079 clearance '+str(door.card)+' reader'
+                    self.button(s,reader)
+                    return False
+                if door.swing < 80:
+                    self.stop()
+                    return False
+            if flat(s.pos,point) > .16:
+                self.detail = 'returning from SCP-079' if leaving else 'approaching SCP-079'
+                self.walk(s,point,False)
+                return False
+            index += 1
+            self.remember[key] = index
+        if not leaving:
+            self.stop()
+        return True
+
     def lift(self,s,slot):
         label='lift'+str(slot)
         d_id=s.roomdoors.get(slot)
@@ -1099,6 +1149,8 @@ class Pilot:
             return False
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
             return False
+        if s.room == 'room079' and goal == 'remote_on' and not self.walk_079(s,leaving=True):
+            return False
         if s.room == '008' and goal == 'remote_off' and self.leave_008(s):
             return False
         if s.room == 'start' and self.wait_for_start_scene(s):
@@ -1184,9 +1236,16 @@ class Pilot:
         elif goal=='speak_079':
             if s.events.get('room079',(0,0))[1]>=1:
                 return True
-            self.target(s,'computer',1.15)
+            self.walk_079(s)
         elif goal=='gate_a':
-            self.lift(s,0)
+            shutter = s.roomdoors.get(1)
+            door = s.doors.get(shutter)
+            if door and not door.open:
+                self.button(s,shutter)
+            elif door and door.swing < 80:
+                self.stop()
+            else:
+                self.lift(s,0)
         else:
             raise ValueError('Unknown route goal '+goal)
         return False
