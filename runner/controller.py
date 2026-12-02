@@ -171,6 +171,24 @@ class Pilot:
                 self.io.click()
         return False
 
+    def reader_axis(self, s, door_id, offsets):
+        # Authors moved readers away from the panel in these rooms. Resolve
+        # the panel normal in this generated room's actual orientation.
+        room = getattr(s, 'room', '')
+        if room == 'room2sl' and door_id in (s.roomdoors.get(0), s.roomdoors.get(1)):
+            return 0 if offsets[0] < offsets[1] else 2
+        if room == '008' and door_id in (s.roomdoors.get(0), s.roomdoors.get(1)):
+            outer = s.doors.get(s.roomdoors.get(0))
+            inner = s.doors.get(s.roomdoors.get(1))
+            if outer and inner:
+                return 0 if abs(outer.pos[0]-inner.pos[0]) > abs(outer.pos[2]-inner.pos[2]) else 2
+        if room == 'room079' and s.doors[door_id].card in (3, 4):
+            entrance = next((d for d in s.doors.values() if d.room == s.room_id and d.card == 4), None)
+            if entrance:
+                origin = self.graph.rooms[s.room_id][1]
+                return 0 if abs(origin[0]-entrance.pos[0]) > abs(origin[2]-entrance.pos[2]) else 2
+        return None
+
     def button(self,s,door_id,force=False):
         d=s.doors.get(door_id)
         if d is None:
@@ -189,12 +207,14 @@ class Pilot:
         # Stock buttons sit .6 units beside the door and .1 units out from
         # its face. A button on the opposite face can be closer through a wall.
         face = None
-        surveillance = not force and getattr(s, 'room', '') == 'room2sl' and door_id in (s.roomdoors.get(0), s.roomdoors.get(1))
+        custom_axis = None
         if not force and len(reachable) == 2:
             p0, p1 = (p for _, p in reachable)
             offsets = [abs(p0[i] - p1[i]) for i in (0, 2)]
-            axis = 0 if offsets[0] < offsets[1] else 2
-            if surveillance or (abs(min(offsets)-.2) < .015 and abs(max(offsets)-1.2) < .015):
+            custom_axis = self.reader_axis(s, door_id, offsets)
+            stock_placement = abs(min(offsets)-.2) < .015 and abs(max(offsets)-1.2) < .015
+            if custom_axis is not None or stock_placement:
+                axis = custom_axis if custom_axis is not None else (0 if offsets[0] < offsets[1] else 2)
                 side = s.pos[axis] - d.pos[axis]
                 on_opposite_faces = (p0[axis]-d.pos[axis]) * (p1[axis]-d.pos[axis]) < 0
                 if on_opposite_faces and abs(side) > .08:
@@ -221,7 +241,7 @@ class Pilot:
                 return False
             if not self.equip(s,tool):
                 return False
-        if s.closest_door==door_id and ((not force and not surveillance) or s.closest_button==b):
+        if s.closest_door==door_id and ((not force and custom_axis is None) or s.closest_button==b):
             self.stop()
             self.aim(s,p)
             # A closed door gives a natural opportunity to blink early. The

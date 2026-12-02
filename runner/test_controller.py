@@ -356,6 +356,32 @@ class Checks(unittest.TestCase):
         self.assertAlmostEqual(stand[0],33.495)
         self.assertAlmostEqual(stand[2],116.9)
 
+    def test_008_airlock_button_is_chosen_from_suit_side_despite_distance(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.walk = Mock()
+        # Steam room at (88,88) rotated 180 degrees. The reader beyond the
+        # airlock is closer to the player standing beside the suit.
+        far_side = (88-164/256,.7,88+128/256)
+        suit_side = (88-432/256,.7,88+480/256)
+        state = SimpleNamespace(room='008',roomdoors={0:4,1:5},
+            doors={4:SimpleNamespace(pos=(86.84375,0,90.625)),
+                   5:SimpleNamespace(pos=(86.84375,0,88.5625),open=False,card=0)},
+            pos=(88.297,.302,89.547),eye=(88.297,.9,89.547),
+            buttons={5:{1:far_side,2:suit_side}},closest_door=5,closest_button=1)
+        pilot.button(state,5)
+        pilot.io.click_target.assert_not_called()
+        stand = pilot.walk.call_args.args[1]
+        self.assertEqual(stand[0],suit_side[0])
+        self.assertAlmostEqual(stand[2],suit_side[2]+.28)
+
+    def test_079_panel_normal_comes_from_entrance_even_when_readers_line_up(self):
+        graph = SimpleNamespace(rooms={3:('room079',(120,0,56))})
+        pilot = Pilot(Mock(frame_timeout=0), None, graph, None)
+        state = SimpleNamespace(room='room079',room_id=3,
+            doors={4:SimpleNamespace(room=3,card=4,pos=(124.4375,-1.75,56)),
+                   5:SimpleNamespace(room=3,card=3,pos=(123.8125,-1.75,50.3125))})
+        self.assertEqual(pilot.reader_axis(state,5,[1.94,0]),0)
+
     def test_008_suit_is_worn_before_lid_and_removed_before_selecting_a_card(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.find_008_suit, pilot.equip, pilot.manipulate = Mock(), Mock(), Mock()
