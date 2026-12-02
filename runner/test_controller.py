@@ -240,7 +240,40 @@ class Checks(unittest.TestCase):
                                 npcs=[(1,statue,0,0,False)])
         self.assertFalse(pilot.button(state,7,close=True))
         pilot.aim.assert_called_once_with(state,(37.420387,.821,126.76252))
-        pilot.io.click_target.assert_called_once_with('button',None)
+        pilot.io.click.assert_called_once_with()
+        pilot.io.click_target.assert_not_called()
+
+    def test_use_a_door_behind_the_player_without_turning_or_releasing_mouselook(self):
+        pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
+        pilot.aim = Mock()
+        door = SimpleNamespace(pos=(36,0,128),open=False,card=0)
+        s = SimpleNamespace(room='room4info', roomdoors={}, inv={}, doors={7:door},
+                            pos=(35.7,.302,127.6), eye=(35.7,.9,127.6), yaw=90,
+                            buttons={7:{71:(35.9,.7,127.4)}}, closest_door=7,
+                            closest_button=71, blink=450, npcs=[], inv_open=False, menu=False)
+        pilot.button(s,7)
+        pilot.aim.assert_not_called()
+        pilot.io.click.assert_called_once_with()
+        pilot.io.click_target.assert_not_called()
+        pilot.io.click.reset_mock()
+        pilot.last_click = 0
+        s.inv_open = True
+        pilot.button(s,7)
+        pilot.io.click.assert_not_called()
+
+    def test_use_a_door_while_an_untracked_active_statue_is_in_sight(self):
+        pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
+        pilot.aim = Mock()
+        statue = (62.6,.32,128.7)
+        s = SimpleNamespace(room='room3_2',roomdoors={},inv={'key6':2},
+                            pos=(68.327,.302,128.283),eye=(68.327,.9,128.283),
+                            doors={7:SimpleNamespace(pos=(68,0,128),open=True,card=0)},
+                            buttons={7:{71:(68.1,.7,128.6)}},closest_door=7,closest_button=71,
+                            blink=450,npcs=[(1,statue,0,0,True)])
+        pilot.button(s,7,close=True)
+        pilot.aim.assert_called_once_with(s,(statue[0],statue[1]+.5,statue[2]))
+        pilot.io.click.assert_called_once_with()
+        pilot.io.click_target.assert_not_called()
 
     def test_transit_door_tracks_the_statue_with_an_omni_and_an_occluded_camera(self):
         # Native samples 16158 and 16439 at the x60 doorway.
@@ -320,7 +353,6 @@ class Checks(unittest.TestCase):
         for slow in (False, True):
             with self.subTest(slow=slow):
                 io = Mock(frame_timeout=20 if slow else 0, frame_reader=Mock() if slow else None)
-                io.click_target.return_value = True
                 pilot = Pilot(io,None,None,None)
                 pilot.aim = Mock()
                 s = SimpleNamespace(pos=(38.07,.302,125.53),eye=(38.07,.90,125.53),
@@ -330,7 +362,7 @@ class Checks(unittest.TestCase):
                 with mockpatch('controller.time.monotonic',side_effect=[1605.488,1605.972,1606.009]):
                     pilot.button(s,7)
                     pilot.button(s,7)
-                io.click_target.assert_called_once_with('button',None)
+                io.click.assert_called_once_with()
                 if slow:
                     io.frames.assert_called_once_with(2)
                 else:
@@ -625,7 +657,7 @@ class Checks(unittest.TestCase):
                                 closest_door=5,closest_button=1)
         pilot.button(state,5)
         pilot.equip.assert_called_once_with(state,'key6')
-        pilot.io.click_target.assert_not_called()
+        pilot.io.click.assert_not_called()
         stand = pilot.walk.call_args.args[1]
         self.assertAlmostEqual(stand[0],33.495)
         self.assertAlmostEqual(stand[2],116.9)
@@ -643,7 +675,7 @@ class Checks(unittest.TestCase):
             pos=(88.297,.302,89.547),eye=(88.297,.9,89.547),
             buttons={5:{1:far_side,2:suit_side}},closest_door=5,closest_button=1)
         pilot.button(state,5)
-        pilot.io.click_target.assert_not_called()
+        pilot.io.click.assert_not_called()
         stand = pilot.walk.call_args.args[1]
         self.assertEqual(stand[0],suit_side[0])
         self.assertAlmostEqual(stand[2],suit_side[2]+.28)

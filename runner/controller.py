@@ -334,10 +334,14 @@ class Pilot:
                     reachable = [(i,p) for i,p in reachable if side*(p[axis]-d.pos[axis])>0]
                     face = axis
         b,p=min(reachable,key=lambda pair:metric(s.eye,pair[1]))
-        # The stock HUD puts the hand on screen even for an off-axis button.
-        # Keep the statue in view while the real cursor clicks that hand.
+        # The game casts from the camera position toward each nearby reader.
+        # This ray is independent of camera yaw; the HUD clamps its hand to
+        # the screen even for a reader behind the player.
+        if any(kind == 1 and visible and not idle and abs(pos[1]-s.pos[1]) < 2.4
+               for kind,pos,state,idle,visible in getattr(s, 'npcs', ())):
+            self.remember['testroom_exit_watch'] = True
         statue = self.testroom_statue(s) if self.remember.get('testroom_exit_watch') else None
-        gaze = (statue[0],statue[1]+.5,statue[2]) if statue else p
+        gaze = (statue[0],statue[1]+.5,statue[2]) if statue else None
         stand = list(p)
         if face is not None:
             stand[face] += math.copysign(.28, p[face] - d.pos[face])
@@ -360,7 +364,8 @@ class Pilot:
                 return False
         if s.closest_door==door_id and ((not force and custom_axis is None) or s.closest_button==b):
             self.stop()
-            self.aim(s,gaze)
+            if gaze is not None:
+                self.aim(s,gaze)
             # A closed door gives a natural opportunity to blink early. The
             # live line-of-sight observation overrides any rehearsal timing.
             if (not d.open and not force and 0<s.blink<210 and s.room!='room2testroom2'
@@ -371,12 +376,15 @@ class Pilot:
                 return False
             if s.blink<0:
                 return False
+            if getattr(s, 'menu', False) or getattr(s, 'inv_open', False) or not getattr(s, 'playable', True):
+                return False
             if time.monotonic()-self.last_click>.38:
-                clicked = self.io.click_target('button',self.game)
-                if clicked and getattr(self.io, 'frame_reader', None):
-                    # Stock door logic consumes MouseUp after drawing its hand.
-                    # Let it observe the released clutch before accepting a
-                    # second click scheduled from the previous closed state.
+                # UseDoor consumes a physical MouseUp on the selected reader.
+                # It never tests the pointer coordinates or the camera heading.
+                self.io.click()
+                if getattr(self.io, 'frame_reader', None):
+                    # Let the door consume the release and publish its new state
+                    # before scheduling another click on a slow render loop.
                     self.io.frames(2)
                 self.last_click=time.monotonic()
             return False
@@ -384,7 +392,8 @@ class Pilot:
             self.walk(s,stand,False)
         else:
             self.stop()
-            self.aim(s,gaze)
+            if gaze is not None:
+                self.aim(s,gaze)
         return False
 
     def go(self,s,p,room,threshold=.48,visible=False):
