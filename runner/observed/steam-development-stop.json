@@ -1,0 +1,23 @@
+{
+  "seed": "QC000101010111H",
+  "same_run_as": "steam-pocket-exit.json",
+  "last_observer_sample": 28207,
+  "last_original_room": "room4tunnels",
+  "last_observed_killtimer": 0,
+  "host_process_exit_code": 137,
+  "termination_signal": "SIGKILL",
+  "termination_cause": "undetermined",
+  "native_A1_verified": false,
+  "native_finish_record": false,
+  "native_death_record": false,
+  "input_tape": {
+    "sha256": "f33c4c1a111ef26badce1072706c0ebf8721fcacaf4a66c94547049d49c563bc",
+    "whole_render_frames": 28132,
+    "bytes_including_incomplete_tail": 55984128
+  },
+  "world_trace": {
+    "sha256": "cab9b8564cb84350f365c3b8c318b90228fd77218bebdb86051e24331aad28e1",
+    "contiguous_complete_playable_ticks": 27431
+  },
+  "final_native_status_sha256": "958a1866ebc4daa5e1f88de03a1f0946d30a7aeb14d8fbc87ade13dcc67c9008"
+}
