@@ -91,6 +91,19 @@ class Checks(unittest.TestCase):
                 self.assertFalse(io.observe_look(i,0,-i*5,0,45,True,invert_y=True))
         self.assertEqual(io.cursor_y_sign,1)
 
+    def test_clamped_native_pitch_reverses_only_for_sustained_inward_requests(self):
+        # The native camera stayed at +70 while repeatedly aiming back at a
+        # gas mask at +18.7. There is no extra wrong-way angular travel here.
+        for angle, dy, invert, should_reverse in ((70,-65,False,True),(-70,-65,True,True),
+                                                  (70,65,False,False),(67,-65,False,False)):
+            io = WinInput.__new__(WinInput)
+            io.use_cursor_steps, io.look_probe, io.buttons, io.held = True, None, set(), set()
+            with mockpatch('win_input.time.monotonic', side_effect=[i*.2 for i in range(12)]):
+                observed = [io.observe_look(i,170,angle,0,dy,True,invert) for i in range(12)]
+            self.assertEqual('pitch' in observed, should_reverse)
+            self.assertEqual(io.cursor_y_sign,-1 if should_reverse else 1)
+            self.assertEqual(io.cursor_x_sign,1)
+
     def test_cursor_mouselook_reads_physical_position_for_every_step(self):
         io = WinInput.__new__(WinInput)
         io.use_cursor_steps, io._ready, io.u = True, Mock(), Mock()

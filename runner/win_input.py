@@ -323,10 +323,17 @@ class WinInput:
                 return False
             if sequence > prev_seq and axis == prev_axis and sign == prev_sign:
                 movement = ((angle - prev_angle + 180) % 360 - 180) * sign
-                if movement <= -.25:
-                    wrong_frames, wrong_degrees = frames + 1, degrees - movement
+                # The engine clips pitch at ±70°. A reversed axis already on
+                # that stop has no remaining wrong-way travel to measure.
+                stuck_at_limit = (axis == 'pitch' and sign * angle <= -69.99
+                                  and abs(angle - prev_angle) < .01)
+                if movement <= -.25 or stuck_at_limit:
+                    wrong_frames = frames + 1
+                    wrong_degrees = degrees + max(0.0, -movement)
                     active_time = duration + min(.2, max(0.0, now - last_time))
-                    if wrong_frames >= 6 and wrong_degrees >= 15 and active_time >= .5:
+                    reversed_travel = wrong_frames >= 6 and wrong_degrees >= 15 and active_time >= .5
+                    clamped = stuck_at_limit and wrong_frames >= 10 and active_time >= 1.2
+                    if reversed_travel or clamped:
                         if axis == 'yaw':
                             self.cursor_x_sign = -1
                         else:
