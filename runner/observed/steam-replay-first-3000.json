@@ -1,0 +1,48 @@
+{
+  "scope": "First 3000 playable logic ticks of a fresh reference process and an independent fresh native replay process.",
+  "first_tick": 1,
+  "last_tick": 3000,
+  "compared_rows": 3000,
+  "different_fields": 0,
+  "independent_take_ids": true,
+  "matched_fields": [
+    "tick",
+    "seed",
+    "map",
+    "room",
+    "px",
+    "py",
+    "pz",
+    "yaw",
+    "pitch",
+    "blink",
+    "x173",
+    "y173",
+    "z173",
+    "idle173",
+    "world"
+  ],
+  "excluded_column": "take",
+  "map_seed": "QC000101010111H",
+  "scene_seed": 173,
+  "room_entries": [
+    {
+      "first_tick": 1,
+      "room": "start"
+    },
+    {
+      "first_tick": 2748,
+      "room": "room4info"
+    }
+  ],
+  "common_executable_sha256": "a86496c709a5a5ccd438fc80f3cd88c975a1ca9dacb96c5aead587bb8d8443f8",
+  "reference_input_tape_sha256": "6ceba7a1d7d71bacba8dc631efb87710ec7ef61f537eb267ea133f0314ad443a",
+  "trace_sha256": {
+    "canonicalization": "ASCII TSV with header, original column order except take, LF after the header and each of 3000 rows. Values are the unmodified native field strings.",
+    "reference": "815e38a233d5769c71541186997b4130dad017598e2da1b90d89c24c368f7907",
+    "replay": "815e38a233d5769c71541186997b4130dad017598e2da1b90d89c24c368f7907"
+  },
+  "native_A1_verified": false,
+  "reference_outcome": "The reference run died after this compared interval.",
+  "replay_outcome": "Replay was deliberately stopped after the requested interval."
+}
