@@ -42,7 +42,7 @@ py -3 __main__.py --last
 
 脚本会在上层拐角实际触发剧情后等待出口的门完全关闭，然后再下楼。`CB-intro173.tsv` 记录下面的守卫退场时玩家与 173 的距离、高度差，以及原生事件选择接触或移走 173。其他路段按当前视线和眨眼条在安全时机提前按空格。
 
-每局结果在 `%LOCALAPPDATA%\SCP-A1-Source\run\attempts`。`CB-race.tsv` 由游戏原生 A1 分支写入，`CB-173-take.tsv` 记录每个可操作逻辑帧的人物与 173，`CB-tape-status.tsv` 记录第一个不同的调用点，`input.jsonl` 记录参考局路径与背包。`--compare-173 第一次\CB-173-take.tsv 第二次\CB-173-take.tsv` 可单独比较两局的已观测区间。随附 `observed/Steam-branch-CB-map.tsv` 是这张地图在 Steam 速通分支实际生成的房间和路点，可检查 9 个路线阶段和 59 次跨房间移动。其余旧版地图和未完成记录只用于回归测试。
+每局结果在 `%LOCALAPPDATA%\SCP-A1-Source\run\attempts`。`CB-race.tsv` 由游戏原生 A1 分支写入，`CB-173-take.tsv` 记录每个可操作逻辑帧的人物与 173，`CB-tape-status.tsv` 记录第一个不同的调用点，`input.jsonl` 记录参考局路径与背包。`--compare-173 第一次\CB-173-take.tsv 第二次\CB-173-take.tsv` 可单独比较两局的已观测区间。 加上 `--first-ticks 2000` 后，只检查各自从第一个可玩帧算起的前 2,000 帧。这个检查会报告最早出现差异的字段，可提前定位 173、眨眼或输入重放的分歧。随附 `observed/Steam-branch-CB-map.tsv` 是这张地图在 Steam 速通分支实际生成的房间和路点，可检查 9 个路线阶段和 59 次跨房间移动。其余旧版地图和未完成记录只用于回归测试。
 
 ## 上游
 

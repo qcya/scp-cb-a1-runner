@@ -77,8 +77,11 @@ def main():
     parser.add_argument('--check', action='store_true', help='只核对已安装资源和版本')
     parser.add_argument('--work', type=Path, help='本地运行目录，默认位于用户的 LocalAppData')
     parser.add_argument('--compare-173',nargs=2,type=Path,metavar=('第一次实录','第二次实录'),help='逐逻辑帧对比两次出场、玩家视角和眨眼')
+    parser.add_argument('--first-ticks',type=int,help='配合 --compare-173，仅对比从开局开始的指定帧数')
     parser.add_argument('--slow-input', action='store_true', help='等待实机采样输入，用于极低帧率诊断')
     args = parser.parse_args()
+    if args.first_ticks is not None and (not args.compare_173 or args.first_ticks < 1):
+        parser.error('--first-ticks 需要与 --compare-173 同用且必须为正数')
     if sys.version_info < (3,10):
         raise RuntimeError('需要 Python 3.10 或更高版本')
     archive = Path(sys.argv[0]).resolve()
@@ -100,7 +103,7 @@ def main():
         return subprocess.call([sys.executable, '-m','unittest','-v','test_controller','test_one_life','test_evidence','test_tape'],cwd=BUNDLE)
     if args.compare_173:
         from fixed_take import compare
-        report=compare(*args.compare_173);print(json.dumps(report,ensure_ascii=False,indent=2));return 0 if report['equal'] else 1
+        report=compare(*args.compare_173,first_ticks=args.first_ticks);print(json.dumps(report,ensure_ascii=False,indent=2));return 0 if report['equal'] else 1
     if args.last:
         work=args.work or Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()))/'SCP-A1-Source'
         attempts=work/'run'/'attempts'

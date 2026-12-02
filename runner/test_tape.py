@@ -5,6 +5,21 @@ from input_tape import wrap_line
 from fixed_take import compare
 
 class NativeInputPatching(unittest.TestCase):
+    def test_prefix_comparison_requires_the_whole_requested_interval_from_start(self):
+        header='tick take seed map room px py pz yaw pitch blink x173 y173 z173 idle173 world'.replace(' ','\t')+'\n'
+        def trace(token, values, start=1):
+            return header+''.join(f'{i}\t{token}\t173\tseed\tstart\t1\t2\t3\t0\t0\t100\t1\t2\t3\t0\t{world}\n'
+                                  for i,world in enumerate(values, start))
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp)/'a.tsv', Path(tmp)/'b.tsv'
+            a.write_text(trace('a'*32,[9,8,7])); b.write_text(trace('b'*32,[9,8,0]))
+            self.assertTrue(compare(a,b,first_ticks=2)['equal'])
+            self.assertEqual(compare(a,b)['first_difference'],'world')
+            b.write_text(trace('b'*32,[9,8,7]))
+            self.assertFalse(compare(a,b,first_ticks=4)['equal'])
+            a.write_text(trace('a'*32,[9,8],start=4))
+            with self.assertRaises(ValueError): compare(a,b,first_ticks=2)
+
     def test_nested_rng_and_input_keep_their_bounds(self):
         result,n=wrap_line('If KeyDown(Rand(5)) Then x=Rnd(0.5, 1.0)',240)
         self.assertEqual(result,'If CBTapeInt(241,KeyDown(CBGameRand(242,5))) Then x=CBGameRnd(243,0.5, 1.0)')

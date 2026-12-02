@@ -34,7 +34,9 @@ def patch(game):
     shutil.copy2(Path(__file__).with_name('CBFixedTake.bb'),src/'CBFixedTake.bb')
 
 
-def compare(left,right):
+def compare(left,right,first_ticks=None):
+    if first_ticks is not None and first_ticks < 1:
+        raise ValueError('对比的起始逻辑帧数必须大于零')
     keys=('tick','take','seed','map','room','px','py','pz','yaw','pitch','blink','x173','y173','z173','idle173','world')
     with Path(left).open(encoding='ascii',newline='') as f,Path(right).open(encoding='ascii',newline='') as g:
         l=csv.DictReader(f,delimiter='\t');r=csv.DictReader(g,delimiter='\t')
@@ -42,7 +44,7 @@ def compare(left,right):
         previous=None;total=0;tokens=None
         for a,b in zip_longest(l,r):
             if a is None or b is None: return {'equal':False,'matched_ticks':total,'reason':'one recording ends earlier'}
-            if not a['tick'] or (previous is not None and int(a['tick'])!=previous+1):raise ValueError('173 实录有缺帧或顺序错误')
+            if not a['tick'] or int(a['tick'])!=(1 if previous is None else previous+1):raise ValueError('173 实录有缺帧或顺序错误')
             pair=(a.get('take'),b.get('take'))
             if pair[0]==pair[1] or not all(v and len(v)==32 for v in pair):raise ValueError('需要两个独立的新局标识')
             if tokens and tokens!=pair:raise ValueError('中途更换了新局标识')
@@ -53,5 +55,9 @@ def compare(left,right):
                 if not a.get(k) or not b.get(k):raise ValueError('173 实录不完整')
                 if a[k]!=b[k]:return {'equal':False,'matched_ticks':total,'first_difference':k,'tick':a['tick'],'left':a[k],'right':b[k]}
             previous=int(a['tick']);total+=1
+            if first_ticks is not None and total == first_ticks:
+                return {'equal':True,'matched_ticks':total,'scope':'first playable ticks only'}
         if not total: raise ValueError('没有实际 173 观测帧')
+        if first_ticks is not None:
+            return {'equal':False,'matched_ticks':total,'reason':'both recordings end before the requested tick count'}
         return {'equal':True,'matched_ticks':total,'scope':'observed interval only'}
