@@ -275,6 +275,27 @@ class Checks(unittest.TestCase):
         pilot.io.click.assert_called_once_with()
         pilot.io.click_target.assert_not_called()
 
+    def test_film_the_reachable_item_then_pick_it_up_off_center(self):
+        pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
+        pilot.aim = Mock(return_value=(14,8))
+        mask, card = (24.4,.5,129.1),(24.8,.6,129.0)
+        s = SimpleNamespace(room='room2closets', inv={}, items={41:('gasmask',mask),42:('key1',card)},
+                            closest_item=42,npcs=[])
+        for _ in range(2):
+            pilot.pickup(s,'gasmask',1,mask,also_needed=('key1',))
+        pilot.aim.assert_called_once_with(s,card)
+        pilot.io.click_target.assert_called_once_with('item',None)
+
+    def test_take_an_available_item_without_turning_off_a_visible_173(self):
+        pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
+        pilot.aim = Mock()
+        p = (38.5,.7,125.4)
+        s = SimpleNamespace(room='room2testroom2',inv={},items={41:('key2',p)},closest_item=41,
+                            npcs=[(1,(37.5,.3,126),0,0,True)])
+        pilot.pickup(s,'key2',1,p)
+        pilot.aim.assert_not_called()
+        pilot.io.click_target.assert_called_once_with('item',None)
+
     def test_transit_door_tracks_the_statue_with_an_omni_and_an_occluded_camera(self):
         # Native samples 16158 and 16439 at the x60 doorway.
         graph=SimpleNamespace(rooms={1:('room2scps',(56,0,128)),2:('room2_4',(64,0,128))})

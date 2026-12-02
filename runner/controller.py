@@ -484,6 +484,12 @@ class Pilot:
         nearest_type=s.items.get(s.closest_item,('',None))[0]
         if s.closest_item==i or (nearest_type in also_needed and nearest_type not in s.inv):
             self.stop()
+            if self.remember.get('framed_pickup') != s.closest_item and not self.statue_in_sight(s) and self.testroom_statue(s) is None:
+                # Frame the item for the viewer. On the next native sample,
+                # use the actual selected item even if it is off the crosshair.
+                self.remember['framed_pickup'] = s.closest_item
+                self.aim(s,s.items[s.closest_item][1])
+                return False
             if time.monotonic()-self.last_click>.28:
                 self.last_click=time.monotonic()
                 self.io.click_target('item',self.game)
