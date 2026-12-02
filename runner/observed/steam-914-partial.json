@@ -1,0 +1,170 @@
+{
+  "branch": "v1.3.11-speedrunning",
+  "map_seed": "QC000101010111H",
+  "settings": {
+    "difficulty": "Safe",
+    "scene_seed": 173,
+    "perfect_rng": true,
+    "intro": false
+  },
+  "source_fields": {
+    "room_events": [
+      "wall_ms",
+      "room"
+    ],
+    "player_observations": [
+      "seq",
+      "room",
+      "inventory_item_types"
+    ],
+    "intake_items": [
+      "item_type",
+      "x",
+      "y",
+      "z"
+    ],
+    "output_items": [
+      "item_type",
+      "x",
+      "y",
+      "z"
+    ]
+  },
+  "room_events": [
+    [
+      1141350,
+      "room2testroom2"
+    ],
+    [
+      1355656,
+      "room4info"
+    ],
+    [
+      1401857,
+      "room2closets"
+    ],
+    [
+      1632950,
+      "914"
+    ]
+  ],
+  "player_observations": [
+    [
+      4263,
+      "room2testroom2",
+      [
+        "paper",
+        "gasmask",
+        "key1",
+        "key2"
+      ]
+    ],
+    [
+      4465,
+      "room4info",
+      [
+        "paper",
+        "gasmask",
+        "key1",
+        "key2"
+      ]
+    ],
+    [
+      5316,
+      "914",
+      [
+        "paper",
+        "gasmask",
+        "key1",
+        "key2"
+      ]
+    ],
+    [
+      6051,
+      "914",
+      [
+        "paper"
+      ]
+    ]
+  ],
+  "machine_observation": {
+    "seq": 6840,
+    "room": "914",
+    "entrance_reader": {
+      "level": 2,
+      "open": true,
+      "open_state_degrees": 180.0
+    },
+    "input_center": [
+      13.5,
+      0.5,
+      125.21875
+    ],
+    "input_radius_xz": 0.703125,
+    "intake_items": [
+      [
+        "gasmask",
+        13.62879,
+        0.042249996,
+        125.28414
+      ],
+      [
+        "key1",
+        13.833719,
+        0.042249996,
+        125.11636
+      ],
+      [
+        "key2",
+        13.452049,
+        0.042249996,
+        125.481445
+      ]
+    ],
+    "dial_roll_degrees": -89.99983,
+    "event_state": 713.835
+  },
+  "native_A1_receipt": false,
+  "output_observation": {
+    "seq": 7041,
+    "room": "914",
+    "output_center": [
+      13.5,
+      0.5,
+      130.84375
+    ],
+    "output_items": [
+      [
+        "supergasmask",
+        13.5,
+        0.042249996,
+        130.84375
+      ],
+      [
+        "key6",
+        13.5,
+        0.042249996,
+        130.84375
+      ],
+      [
+        "key6",
+        13.5,
+        0.042249996,
+        130.84375
+      ]
+    ],
+    "event_state": 0.0
+  },
+  "pickup_observation": {
+    "seq": 7212,
+    "room": "914",
+    "inventory_slots": [
+      "paper",
+      "paper",
+      "key6",
+      "key6",
+      "supergasmask"
+    ],
+    "worn_gas_mask_state": 2
+  }
+}
