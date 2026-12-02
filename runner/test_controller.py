@@ -354,6 +354,45 @@ class Checks(unittest.TestCase):
         self.assertFalse(pilot.step(state,{'goal':'release_lcz'}))
         pilot.manipulate.assert_called_once_with(state,'lockdown','y',-1)
 
+    def test_049_cover_wait_tracks_actual_doctor_in_addition_to_room_event(self):
+        pilot = Pilot(Mock(frame_timeout=0), None,
+                      SimpleNamespace(rooms={3:('room2sl',(32,0,120))}), None)
+        pilot.walk = Mock()
+        lower = SimpleNamespace(pos=(33.875,0,117.5))
+        upper = SimpleNamespace(pos=(34.125,1.875,121.0))
+        state = SimpleNamespace(pos=(36.774,2.177,123.138),room_id=3,crouch=False,
+            roomdoors={0:5,1:6},doors={5:lower,6:upper},events={'room2sl':(1,2,0)},
+            npcs=[(10,(35.436,.855,117.50),5,0,False)])
+        self.assertTrue(pilot.wait_for_surveillance_049(state))
+        pilot.walk.assert_not_called()
+        pilot.io.tap.assert_called_once_with('crouch')
+        # State 7 can mean the doctor saw the player and began a live pursuit.
+        state.crouch = True
+        state.events['room2sl'] = (1,7,0)
+        state.npcs = [(10,(34.73,2.076,121),2,0,False)]
+        self.assertTrue(pilot.wait_for_surveillance_049(state))
+        state.npcs = []
+        self.assertFalse(pilot.wait_for_surveillance_049(state))
+        self.assertTrue(pilot.remember['surveillance_049_clear'])
+
+    def test_049_cover_approach_uses_two_ends_of_the_post_in_rotated_room(self):
+        def world(x, y, z):
+            return [80+z,y,80-x]
+        for local_x, side in ((5.66,6.0),(2.80,2.75)):
+            pilot = Pilot(Mock(frame_timeout=0), None,
+                          SimpleNamespace(rooms={3:('room2sl',(80,0,80))}), None)
+            pilot.walk = Mock()
+            state = SimpleNamespace(pos=world(local_x,2.177,.45),room_id=3,crouch=False,
+                roomdoors={0:5,1:6},doors={5:SimpleNamespace(pos=world(1.875,0,-2.5)),
+                                          6:SimpleNamespace(pos=world(2.125,1.875,1.0))},
+                events={'room2sl':(1,2,0)},npcs=[(10,world(0,.201,-2.02),5,0,False)])
+            self.assertTrue(pilot.wait_for_surveillance_049(state))
+            self.assertEqual(pilot.walk.call_args.args[1],world(side,2.177,1.0))
+            for x,z in ((side,1.0),(side,3.12),(4.6,3.16)):
+                state.pos=world(x,2.177,z)
+                self.assertTrue(pilot.wait_for_surveillance_049(state))
+            pilot.io.tap.assert_called_once_with('crouch')
+
     def test_open_surveillance_upper_door_centers_the_player_before_crossing(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.walk = Mock()

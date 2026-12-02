@@ -617,6 +617,70 @@ class Pilot:
             self.lift(s, self.remember.get('escape_lift', bait))
         return False
 
+    def wait_for_surveillance_049(self, s):
+        event = s.events.get('room2sl')
+        if (not event or event[2] != 0 or event[1] < 1
+                or self.remember.get('surveillance_049_clear')):
+            return False
+        lower = s.doors.get(s.roomdoors.get(0))
+        upper = s.doors.get(s.roomdoors.get(1))
+        if not lower or not upper or s.pos[1] < upper.pos[1] - .45:
+            return False
+        doctors = [(pos, state) for kind, pos, state, idle, visible in s.npcs
+                   if kind == 10 and not idle]
+        # EventState2=7 may mean a live pursuit. Wait for an actual retreat
+        # down and away from the stairwell, or for the NPC to leave observation.
+        if event[1] >= 6 and all(pos[1] < lower.pos[1] + .8
+                and flat(pos, lower.pos) > (11.0 if event[1] == 7 and state == 2 else 7.0)
+                for pos, state in doctors):
+            self.remember['surveillance_049_clear'] = True
+            self.route.clear()
+            self.last_path_at = 0
+            return False
+        origin = self.graph.rooms[s.room_id][1]
+        dx, dz = upper.pos[0]-lower.pos[0], upper.pos[2]-lower.pos[2]
+        x_axis = 0 if abs(dx) < abs(dz) else 2
+        z_axis = 2-x_axis
+        x_sign = math.copysign(1, upper.pos[x_axis]-origin[x_axis])
+        z_sign = math.copysign(1, upper.pos[z_axis]-lower.pos[z_axis])
+
+        def room_point(x, z):
+            p = list(origin)
+            p[x_axis] += x_sign*x
+            p[z_axis] += z_sign*z
+            p[1] = upper.pos[1]+.302
+            return p
+
+        local_x = x_sign*(s.pos[x_axis]-origin[x_axis])
+        self.detail = 'taking cover while 049 searches surveillance'
+        if local_x < 2.45:
+            if local_x < 1.3:
+                self.go(s, upper.pos, s.room_id, .38)
+            else:
+                aligned = abs(s.pos[z_axis]-upper.pos[z_axis]) < .10
+                self.walk(s, room_point(2.80 if aligned else 1.65, 1.0), False)
+            return True
+        # The post behind the outer upper hallway occludes the scripted patrol
+        # from the stair landing to the monitor room. Enter at the nearest end
+        # of the post, then stay quiet until the doctor's return trip is clear.
+        if 'surveillance_cover_path' not in self.remember:
+            side = 6.0 if local_x > 4.6 else 2.75
+            cover = room_point(4.6, 3.16)
+            approach = [] if flat(s.pos, cover) < .23 else [
+                room_point(side, 1.0), room_point(side, 3.12), cover]
+            self.remember['surveillance_cover_path'] = deque(approach)
+        path = self.remember['surveillance_cover_path']
+        while path and flat(s.pos, path[0]) < .22:
+            path.popleft()
+        if path:
+            self.walk(s, path[0], False)
+            return True
+        self.stop()
+        if not s.crouch and time.monotonic()-self.remember.get('surveillance_crouch_at', 0) > .75:
+            self.remember['surveillance_crouch_at'] = time.monotonic()
+            self.io.tap('crouch')
+        return True
+
     def cross_surveillance_upper_door(self, s):
         if self.remember.get('crossed_surveillance_upper'):
             return False
@@ -686,6 +750,8 @@ class Pilot:
     def step(self,s,stage):
         goal=stage['goal']
         if s.room == 'start' and self.wait_for_start_scene(s):
+            return False
+        if s.room == 'room2sl' and goal != 'release_lcz' and self.wait_for_surveillance_049(s):
             return False
         if s.room=='gatea' and goal=='gate_a':
             self.allowed_rooms={s.room_id}
