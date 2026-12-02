@@ -4,7 +4,17 @@
 
 **这条路线已在同一条生命内通过前四个阶段。** 角色带着二级卡撤出测试室，取走 914 加工出的两张 Omni 卡和强化防毒面具，随后在监控室二楼实际扳下轻收容区封锁开关。这次开发实跑从全新游戏开始，全程无存读档。修复门和楼梯的走法时，键鼠控制器曾在同一游戏进程中重新接入。定稿从头直跑到 A1、八分钟内通关和完整重放一致性仍待验证。[914 实测摘录](runner/observed/steam-914-partial.json) · [监控室实测摘录](runner/observed/steam-surveillance-partial.json)
 
-## 在 Windows 运行
+## 在 Windows 启动并录制
+
+安装免费 Steam 单人版，在游戏属性的「游戏版本与测试版」中选 `v1.3.11-speedrunning`。录制需要 64 位 Windows 10 2004 或更新版本，以及 Python 3.11 或更新版本。在仓库根目录打开 PowerShell，运行下面这一条命令并让游戏窗口保持在前台。[Steam 下载](https://store.steampowered.com/app/2178380/)
+
+```powershell
+py -3 recording/watch.py --launch --out ".\my-takes\reference"
+```
+
+这条命令会准备录制组件、启动新局并采集游戏画面和声音。拾取物品时显示 Windows 系统光标，右下角显示 FPS，左上角留给视频水印。`full.mkv` 保留完整采集。只有本局确实到达 A1 且音画校验通过，才会生成 `A1.mp4`。再次录制时请给 `--out` 换个新目录。[录制说明](recording/README.md)
+
+## 单独运行或检查游戏
 
 1. 安装 Python 3.10 或更高版本，以及下方的免费 Steam 单人版。打开 Steam 游戏属性，在「游戏版本与测试版」中选择 `v1.3.11-speedrunning`。[Steam 官方下载及商店页](https://store.steampowered.com/app/2178380/)
 2. 在本仓库根目录打开 PowerShell，先检查本机 Steam 资源。检查通过后运行第二条命令，并保持游戏窗口在前台。
@@ -50,7 +60,7 @@ py -3 dist/SCP_A1.py --check
 py -3 dist/SCP-A1-Source.pyz --self-test
 ```
 
-两个构建产物都可以用 `--export 空目录` 导出可编辑源文件。开发时直接修改 `runner/` 中的文件，再构建和测试。默认游戏运行只需要 Python 标准库。录制需要单独安装录制依赖，见 [录制说明](recording/README.md)。更多启动参数见 [运行说明](runner/README.md)。
+两个构建产物都可以用 `--export 空目录` 导出可编辑源文件。开发时直接修改 `runner/` 中的文件，再构建和测试。单独运行游戏只需要 Python 标准库。录制器会在首次启动时下载并校验所需组件。[运行说明](runner/README.md)
 
 ## 上游与许可
 
