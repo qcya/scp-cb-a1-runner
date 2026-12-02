@@ -178,5 +178,48 @@
       "scp_173_offset_from_camera_yaw_degrees": 2.168,
       "scp_173_horizontal_distance": 0.396508
     }
+  },
+  "closed_from_other_side": {
+    "room": "room4tunnels",
+    "door": [
+      72.0,
+      0.0,
+      76.0
+    ],
+    "button": [
+      72.6,
+      0.7,
+      75.9
+    ],
+    "first_observed_closing": {
+      "sequence": 25286,
+      "door_open": false,
+      "door_angle": 177.66667,
+      "eye": [
+        72.21897,
+        0.9110576,
+        75.64891
+      ],
+      "camera_yaw": 25.42077,
+      "player": [
+        72.21865,
+        0.31762502,
+        75.64876
+      ],
+      "scp_173": [
+        71.572556,
+        0.32139134,
+        77.073006
+      ],
+      "scp_173_line_of_sight": true,
+      "button_offset_from_camera_yaw_degrees": 82.037,
+      "scp_173_offset_from_camera_yaw_degrees": 1.007
+    },
+    "fully_closed": {
+      "sequence": 25364,
+      "angle": 0.0,
+      "door_open": false,
+      "room": "room4tunnels"
+    }
   }
 }
