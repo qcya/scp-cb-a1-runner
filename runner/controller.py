@@ -82,21 +82,11 @@ class Pilot:
             # pickup must not leave the rest of the route in crouch mode.
             self.last_stand = time.monotonic()
             self.io.tap('crouch')
-        # A doorway can block the camera's collider ray before it is safe
-        # to turn away. Watch 173 through the room exit and the next threshold.
-        leaving_test = s.room == 'room2testroom2' and 'key2' in s.inv
-        local = [(n,q,visible) for n,q,state,idle,visible in s.npcs
-                 if not idle and abs(q[1]-s.pos[1])<2.4]
-        if leaving_test:
-            self.remember['testroom_exit_watch'] = True
-        elif self.remember.get('testroom_exit_watch'):
-            still_exposed = any(n==1 and (visible or flat(s.pos,q)<8) for n,q,visible in local)
-            if not still_exposed:
-                self.remember.pop('testroom_exit_watch')
-        watching = self.remember.get('testroom_exit_watch', False)
-        nearby=[(n,q) for n,q,visible in local
-                if (visible and flat(s.pos,q)<6) or (n==1 and watching)]
-        statue=next((q for n,q in nearby if n==1),None)
+        statue = self.testroom_statue(s)
+        nearby = [(n,q) for n,q,state,idle,visible in s.npcs
+                  if not idle and visible and abs(q[1]-s.pos[1])<2.4 and flat(s.pos,q)<6]
+        if statue is None:
+            statue = next((q for n,q in nearby if n==1), None)
         if statue is not None:
             # Keep the statue in view, independently choose a movement direction.
             self.aim(s,(statue[0],statue[1]+.5,statue[2]))
@@ -126,6 +116,63 @@ class Pilot:
             if sprint and abs(yaw)<22 and flat(s.pos,p)>.9 and s.stamina>12:
                 keys.append('sprint')
         self.io.set_keys(keys)
+
+    def testroom_statue(self, s):
+        active = next((pos for kind,pos,state,idle,visible in s.npcs
+                       if kind == 1 and not idle), None)
+        if s.room == 'room2testroom2' and 'key2' in s.inv and active is not None:
+            self.remember['testroom_exit_watch'] = True
+        if not self.remember.get('testroom_exit_watch'):
+            return None
+        if active is None:
+            # The native observer lists every NPC within 15 world units. An
+            # absent statue can also have become idle in a scripted event.
+            self.remember.pop('testroom_exit_watch', None)
+            return None
+        barrier = self.remember.get('testroom_barrier')
+        if barrier:
+            door_id, axis, sign = barrier
+            door = s.doors.get(door_id)
+            if (door and not door.open and door.swing <= 0
+                    and (s.pos[axis]-door.pos[axis])*sign > .20
+                    and (active[axis]-door.pos[axis])*sign < -.20):
+                return None
+        return active
+
+    def close_testroom_exit(self, s, stage):
+        if not self.remember.get('testroom_exit_watch') or s.room == 'room2testroom2':
+            return False
+        statue = self.testroom_statue(s)
+        if statue is None:
+            return False
+        # Look along the generated route for the threshold we just crossed.
+        # Only use its button from the far side, with 173 still on the other.
+        path = stage['path']
+        for previous,current in zip(path,path[1:]):
+            a = (8*previous['gx'], 0, 8*previous['gy'])
+            b = (8*current['gx'], 0, 8*current['gy'])
+            if flat(b, self.graph.rooms[s.room_id][1]) > .5:
+                continue
+            axis = 0 if a[0] != b[0] else 2
+            sign = math.copysign(1, b[axis]-a[axis])
+            midpoint = tuple((u+v)/2 for u,v in zip(a,b))
+            if flat(s.pos,midpoint) > 1.35:
+                continue
+            for door_id,door in s.doors.items():
+                if (flat(door.pos,midpoint) > .12 or door.card or door.locked
+                        or abs(door.pos[1]-s.pos[1]) > .85
+                        or (s.pos[axis]-door.pos[axis])*sign <= .22
+                        or (statue[axis]-door.pos[axis])*sign >= -.22):
+                    continue
+                self.remember['testroom_barrier'] = (door_id,axis,sign)
+                self.detail = 'closing the crossed door while watching 173'
+                if door.open and door.swing >= 180:
+                    self.button(s,door_id,close=True)
+                else:
+                    self.stop()
+                    self.aim(s,(statue[0],statue[1]+.5,statue[2]))
+                return True
+        return False
 
     def statue_in_sight(self,s):
         return any(kind==1 and visible and not idle for kind,position,state,idle,visible in s.npcs)
@@ -189,11 +236,11 @@ class Pilot:
                 return 0 if abs(origin[0]-entrance.pos[0]) > abs(origin[2]-entrance.pos[2]) else 2
         return None
 
-    def button(self,s,door_id,force=False):
+    def button(self,s,door_id,force=False,close=False):
         d=s.doors.get(door_id)
         if d is None:
             return False
-        if d.open and not force:
+        if d.open and not force and not close:
             return True
         buttons=s.buttons.get(door_id,{})
         if not buttons:
@@ -221,6 +268,10 @@ class Pilot:
                     reachable = [(i,p) for i,p in reachable if side*(p[axis]-d.pos[axis])>0]
                     face = axis
         b,p=min(reachable,key=lambda pair:metric(s.eye,pair[1]))
+        # The stock HUD puts the hand on screen even for an off-axis button.
+        # Keep the statue in view while the real cursor clicks that hand.
+        statue = self.testroom_statue(s) if self.remember.get('testroom_exit_watch') else None
+        gaze = (statue[0],statue[1]+.5,statue[2]) if statue else p
         stand = list(p)
         if face is not None:
             stand[face] += math.copysign(.28, p[face] - d.pos[face])
@@ -243,7 +294,7 @@ class Pilot:
                 return False
         if s.closest_door==door_id and ((not force and custom_axis is None) or s.closest_button==b):
             self.stop()
-            self.aim(s,p)
+            self.aim(s,gaze)
             # A closed door gives a natural opportunity to blink early. The
             # live line-of-sight observation overrides any rehearsal timing.
             if (not d.open and not force and 0<s.blink<210 and s.room!='room2testroom2'
@@ -267,7 +318,7 @@ class Pilot:
             self.walk(s,stand,False)
         else:
             self.stop()
-            self.aim(s,p)
+            self.aim(s,gaze)
         return False
 
     def go(self,s,p,room,threshold=.48,visible=False):
@@ -754,6 +805,8 @@ class Pilot:
 
     def step(self,s,stage):
         goal=stage['goal']
+        if self.close_testroom_exit(s,stage):
+            return False
         if s.room == 'start' and self.wait_for_start_scene(s):
             return False
         if s.room == 'room2sl' and goal != 'release_lcz' and self.wait_for_surveillance_049(s):

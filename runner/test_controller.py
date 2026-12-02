@@ -146,6 +146,63 @@ class Checks(unittest.TestCase):
         pilot.aim.assert_called_with(state, (statue[0], statue[1]+.5, statue[2]))
         self.assertTrue(pilot.remember['testroom_exit_watch'])
 
+    def test_watch_the_open_corridor_on_fatal_tick_11101(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.aim = Mock(return_value=(0, 0))
+        pilot.remember['testroom_exit_watch'] = True
+        statue = (37.420387,.321,126.76252)
+        # In the observed Steam run, turning at x=29.50444 let 173 cover
+        # the entire open corridor before the still-open eyes could turn back.
+        state = SimpleNamespace(room='room4info', inv={'key2'}, pos=(29.50444,.302,128.34193),
+                                crouch=False, yaw=-101.5, npcs=[(1,statue,0,0,False)])
+        pilot.walk(state, (28,.18,128))
+        pilot.aim.assert_called_with(state,(37.420387,.821,126.76252))
+        self.assertIn('back',pilot.io.set_keys.call_args.args[0])
+        pilot.io.tap.assert_not_called()
+
+    def test_watch_through_actual_door_closure_and_reacquire_if_it_reopens(self):
+        graph = SimpleNamespace(rooms={8:('room4info',(32,0,128))})
+        pilot = Pilot(Mock(frame_timeout=0), None, graph, None)
+        pilot.remember['testroom_exit_watch'] = True
+        pilot.button = Mock()
+        pilot.aim = Mock()
+        door = SimpleNamespace(pos=(36,0,128),open=True,swing=180,locked=False,card=0)
+        statue = (37.420387,.321,126.76252)
+        state = SimpleNamespace(room='room4info',room_id=8,inv={'key2'},
+                                pos=(35.70,.302,127.64), npcs=[(1,statue,0,0,False)],
+                                doors={7:door})
+        stage = {'path':[{'gx':5,'gy':16},{'gx':4,'gy':16}]}
+        self.assertTrue(pilot.close_testroom_exit(state,stage))
+        pilot.button.assert_called_once_with(state,7,close=True)
+        door.open,door.swing=False,85
+        self.assertTrue(pilot.close_testroom_exit(state,stage))
+        pilot.aim.assert_called_with(state,(37.420387,.821,126.76252))
+        self.assertEqual(pilot.testroom_statue(state),statue)
+        door.swing=0
+        self.assertFalse(pilot.close_testroom_exit(state,stage))
+        self.assertIsNone(pilot.testroom_statue(state))
+        door.open=True
+        self.assertEqual(pilot.testroom_statue(state),statue)
+        state.npcs=[(1,(35.3,.321,127.66),0,0,False)]
+        self.assertFalse(pilot.close_testroom_exit(state,stage))
+        self.assertEqual(pilot.testroom_statue(state),(35.3,.321,127.66))
+
+    def test_real_door_hand_can_be_clicked_while_looking_at_173(self):
+        pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
+        pilot.remember['testroom_exit_watch'] = True
+        pilot.aim = Mock()
+        pilot.last_click=0
+        door = SimpleNamespace(pos=(36,0,128),open=True,swing=180,locked=False,card=0)
+        statue=(37.420387,.321,126.76252)
+        state = SimpleNamespace(room='room4info',roomdoors={},inv={'key2'},doors={7:door},
+                                pos=(35.70,.302,127.64),eye=(35.70,.9,127.64),
+                                buttons={7:{70:(36.1,.7,128.6),71:(35.9,.7,127.4)}},
+                                closest_door=7,closest_button=71,blink=450,
+                                npcs=[(1,statue,0,0,False)])
+        self.assertFalse(pilot.button(state,7,close=True))
+        pilot.aim.assert_called_once_with(state,(37.420387,.821,126.76252))
+        pilot.io.click_target.assert_called_once_with('button',None)
+
     def test_blink_before_opening_the_testroom_reader(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         door = SimpleNamespace(pos=(37.5, 0, 127.0625), card=1, open=False)
