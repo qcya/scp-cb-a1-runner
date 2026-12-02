@@ -73,5 +73,110 @@
       false
     ]
   ],
-  "native_A1_verified": false
+  "native_A1_verified": false,
+  "back_to_button_with_173": {
+    "scope": "The same one-life development run in tunnel2 with active SCP-173. The controller used a Windows mouse click with no F8 pointer clutch.",
+    "door": [
+      72.0,
+      0.0,
+      76.0
+    ],
+    "button": [
+      71.4,
+      0.7,
+      76.1
+    ],
+    "fields": [
+      "native_sequence",
+      "native_open",
+      "door_angle",
+      "camera_yaw",
+      "camera_pitch",
+      "eye",
+      "player",
+      "scp_173",
+      "scp_173_idle",
+      "scp_173_line_of_sight"
+    ],
+    "samples": [
+      [
+        25180,
+        false,
+        0.0,
+        46.24125,
+        3.3996248,
+        [
+          71.46429,
+          0.87256086,
+          76.70948
+        ],
+        [
+          71.4635,
+          0.30200002,
+          76.69179
+        ],
+        [
+          71.572556,
+          0.3284331,
+          77.073006
+        ],
+        0.0,
+        true
+      ],
+      [
+        25181,
+        false,
+        0.0,
+        20.143034,
+        4.529847,
+        [
+          71.46506,
+          0.8720362,
+          76.69341
+        ],
+        [
+          71.4635,
+          0.30200002,
+          76.69179
+        ],
+        [
+          71.572556,
+          0.3284331,
+          77.073006
+        ],
+        0.0,
+        true
+      ],
+      [
+        25183,
+        true,
+        2.3333333,
+        -17.816177,
+        6.173728,
+        [
+          71.46576,
+          0.8720361,
+          76.69175
+        ],
+        [
+          71.4635,
+          0.30200002,
+          76.69179
+        ],
+        [
+          71.572556,
+          0.32139134,
+          77.073006
+        ],
+        0.0,
+        true
+      ]
+    ],
+    "first_observed_open": {
+      "sequence": 25183,
+      "button_offset_from_camera_yaw_degrees": 168.525,
+      "scp_173_offset_from_camera_yaw_degrees": 2.168,
+      "scp_173_horizontal_distance": 0.396508
+    }
+  }
 }
