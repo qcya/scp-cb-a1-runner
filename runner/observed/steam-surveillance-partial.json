@@ -1,0 +1,31 @@
+{
+  "map_seed": "QC000101010111H",
+  "run_type": "development_one_life",
+  "same_game_process": true,
+  "input_client_reconnected": true,
+  "saved_or_loaded": false,
+  "fields": [
+    "seq",
+    "room",
+    "stage",
+    "room2sl_event_state_3",
+    "lockdown_lever_pitch_degrees"
+  ],
+  "observations": [
+    [
+      9377,
+      "room2sl",
+      null,
+      1.0,
+      79.99997
+    ],
+    [
+      9897,
+      "room2sl",
+      "release_lcz",
+      0.0,
+      -11.96432
+    ]
+  ],
+  "native_A1_receipt": false
+}
