@@ -1,0 +1,40 @@
+; Optional Chinese labels, loaded as glyph images for the legacy renderer.
+Type CBLabel
+    Field key$
+    Field picture%
+    Field asset$
+End Type
+Global CBLocaleLoaded%
+
+Function CBLocaleDraw%(key$, x%, y%)
+    If Not CBLocaleLoaded Then
+        CBLocaleLoaded=True
+        Local index%=ReadFile("Data\CB-locale.txt")
+        If index<>0 Then
+            While Not Eof(index)
+                Local labelKey$=ReadLine(index), asset$=ReadLine(index)
+                If labelKey<>"" And asset<>"" Then
+                    Local row.CBLabel=New CBLabel
+                    row\key=labelKey
+                    row\asset="GFX\CB-locale\"+asset
+                EndIf
+            Wend
+            CloseFile index
+        EndIf
+    EndIf
+    Local label.CBLabel
+    For label=Each CBLabel
+        If label\key=key Then
+            If label\picture=0 Then
+                If FileType(label\asset)<>1 Then Return False
+                label\picture=LoadImage(label\asset)
+                If label\picture=0 Then Return False
+                Local scale#=GraphicHeight/2160.0
+                If scale<>1.0 Then ScaleImage label\picture,scale,scale
+            EndIf
+            DrawImage label\picture,x-ImageWidth(label\picture)/2,y
+            Return True
+        EndIf
+    Next
+    Return False
+End Function

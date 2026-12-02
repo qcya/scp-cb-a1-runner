@@ -42,11 +42,25 @@ def instrument(src):
         'Function DrawTiledImageRect(img%, srcX%, srcY%, srcwidth#, srcheight#, x%, y%, width%, height%)\n\t\n\tLocal x2% = x\n\tWhile x2 < x+width\n\t\tLocal y2% = y\n\t\tWhile y2 < y+height\n\t\t\tIf x2 + srcwidth > x + width Then srcwidth = srcwidth - Max((x2 + srcwidth) - (x + width), 1)\n\t\t\tIf y2 + srcheight > y + height Then srcheight = srcheight - Max((y2 + srcheight) - (y + height), 1)\n\t\t\tDrawImageRect(img, x2, y2, srcX, srcY, srcwidth, srcheight)\n\t\t\ty2 = y2 + srcheight\n\t\tWend\n\t\tx2 = x2 + srcwidth\n\tWend\n\t\nEnd Function',
         'Function DrawTiledImageRect(img%, srcX%, srcY%, srcwidth#, srcheight#, x%, y%, width%, height%)\n\t\n\tLocal x2% = x, tileW% = Max(1,Int(srcwidth+0.5)), tileH% = Max(1,Int(srcheight+0.5))\n\tWhile x2 < x+width\n\t\tLocal drawW% = Min(tileW,x+width-x2)\n\t\tLocal y2% = y\n\t\tWhile y2 < y+height\n\t\t\tLocal drawH% = Min(tileH,y+height-y2)\n\t\t\tDrawImageRect(img,x2,y2,srcX,srcY,drawW,drawH)\n\t\t\ty2 = y2+drawH\n\t\tWend\n\t\tx2 = x2+drawW\n\tWend\n\t\nEnd Function')])
     rewrite(src/'Main.bb',[
-        ('Include "UpdateEvents.bb"','Include "UpdateEvents.bb"\nInclude "CBTelemetry.bb"\nInclude "CBRaceClock.bb"'),
+        ('Include "UpdateEvents.bb"','Include "UpdateEvents.bb"\nInclude "CBTelemetry.bb"\nInclude "CBRaceClock.bb"\nInclude "CBLocale.bb"'),
         ('\n\t\tRenderWorld2()\n','\n\t\tRenderWorld2()\n\t\tCBSnapshot()\n'),
         ('\n\t\tUpdateStreamSounds()\n','\n\t\tCBRaceFrame()\n\t\tUpdateStreamSounds()\n'),
+        ('\n\tFlip Vsync Lor MainMenuOpen','\n\tCBRecordPixels()\n\tFlip Vsync Lor MainMenuOpen'),
+        ('Function Graphics3DExt%(width%,height%,depth%=32,mode%=2)',
+         'Function Graphics3DExt%(width%,height%,depth%=32,mode%=2)\n'
+         '\tIf FileType("CB-render-pipe.txt")=1 Then CallDLL("CBRender.dll","CBInstallRender")'),
         ('Function InitNewGame()', 'Function InitNewGame()\n\tCBRaceArm()'),
         ('Global DataDir$ = InitDataDir()', 'Global DataDir$ = CurrentDir()'),
+        ('\t\t\tColor 0,0,0\n\t\t\tText((GraphicWidth / 2)+1, textY + 1, Msg, True, False)',
+         '\t\t\tIf Not CBLocaleDraw(Msg,GraphicWidth/2,textY) Then\n'
+         '\t\t\tColor 0,0,0\n\t\t\tText((GraphicWidth / 2)+1, textY + 1, Msg, True, False)'),
+        ('Text((GraphicWidth / 2), textY, Msg, True, False)',
+         'Text((GraphicWidth / 2), textY, Msg, True, False)\n\t\t\tEndIf'),
+        ('Text(x + width / 2 + 1, y + height + spacing - 15 + 1, Inventory(n)\\name, True)',
+         'If Not CBLocaleDraw("item:"+Inventory(n)\\itemtemplate\\tempname,x+width/2,y+height+spacing-15) Then\n'
+         '\t\t\t\t\t\tText(x + width / 2 + 1, y + height + spacing - 15 + 1, Inventory(n)\\name, True)'),
+        ('Text(x + width / 2, y + height + spacing - 15, Inventory(n)\\name, True)',
+         'Text(x + width / 2, y + height + spacing - 15, Inventory(n)\\name, True)\n\t\t\t\t\t\tEndIf'),
         ('If ShowFPS Then SetFont ConsoleFont : Text 20, 20, "FPS: " + FPS : SetFont Font1', '''If ShowFPS Then
             SetFont ConsoleFont
             Local cbLabel$ = Str(FPS)+" FPS", cbMargin% = Max(8,Int(GraphicHeight*0.014))
@@ -55,7 +69,7 @@ def instrument(src):
         EndIf''')])
     rewrite(src/'UpdateEvents.bb',[('SelectedEnding = "A1"','SelectedEnding = "A1"\n                                        CBRaceA1()')])
     rewrite(src/'Save.bb',[(f'Function {func}(file$)',f'Function {func}(file$)\n    CBRaceArmed=False') for func in ('LoadGame','LoadGameQuick')])
-    for name in ('CBTelemetry.bb','CBRaceClock.bb'):
+    for name in ('CBTelemetry.bb','CBRaceClock.bb','CBLocale.bb'):
         shutil.copyfile(HERE/name,src/name)
     from patch_one_life import apply as enforce_one_life
     from input_tape import apply as record_replay
@@ -65,6 +79,20 @@ def instrument(src):
     add_rehearsal(src)
     guard_dialogue(src)
     record_replay(src)
+    from patch_background import apply as patch_background
+    patch_background(src,HERE)
+    rewrite(src/'Main.bb',[('Include "CBBackground.bb"','Include "CBBackground.bb"\nInclude "CBVoice.bb"')])
+    loads=src/'StrictLoads.bb'
+    body=loads.read_bytes()
+    for anchor, voice in (
+        (b'Return snd\\channels[i]', b'CBVoiceStart(snd\\name,snd\\channels[i])'),
+        (b'Return Handle(st)', b'CBVoiceStart(file$,st\\chn)'),
+    ):
+        if body.count(anchor)!=(2 if anchor.startswith(b'Return snd') else 1):
+            raise ValueError('Unexpected audio playback source')
+        body=body.replace(anchor,voice+b'\r\n\t\t\t'+anchor)
+    loads.write_bytes(body)
+    shutil.copy2(HERE/'CBVoice.bb',src/'CBVoice.bb')
 
 
 def build(source,toolzip,out,ci_command=None):

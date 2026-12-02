@@ -13,7 +13,7 @@ from dialogue_integrity import verify_audio
 from start_seed import prepare,wait_for_start
 from verify_run import result
 
-EVIDENCE=('CB-newrun-status.tsv','CB-race.tsv','CB-clock.tsv','CB-map.tsv','CB-telemetry.tsv','CB-173-take.tsv','CB-tape-status.tsv','CB-intro173.tsv','CB-gate-audio.tsv','CB-scene.tsv')
+EVIDENCE=('CB-newrun-status.tsv','CB-race.tsv','CB-clock.tsv','CB-map.tsv','CB-telemetry.tsv','CB-173-take.tsv','CB-tape-status.tsv','CB-intro173.tsv','CB-gate-audio.tsv','CB-scene.tsv','CB-voice.tsv','CB-frame-clock.tsv')
 
 
 def startup_timeout(slow):
@@ -28,7 +28,7 @@ def file_hash(path):
 
 
 def clean(game):
-    for name in (*EVIDENCE,'CB-take.bin','CB-hand.tsv'):
+    for name in (*EVIDENCE,'CB-take.bin','CB-hand.tsv','CB-live-input.bin','CB-live-input.new','CB-live-ack.txt','CB-loading.tsv'):
         (game/name).unlink(missing_ok=True)
 
 
@@ -70,13 +70,22 @@ def confirmed_opening(game, seed, token):
     return {'distance': distance, 'height_gap': height}
 
 
-def try_run(game,route,seed,attempt,timeout,slow,early_106=False):
+def launch_game(game, background):
+    startup = None
+    if background:
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
+    return subprocess.Popen([str(game/'SCP-A1.exe')],cwd=game,startupinfo=startup)
+
+
+def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=False):
     from controller import run
     from navigation import rows,Graph,State
     from live_plan import plan_for_map, plan_early_106
     attempt.mkdir(parents=True);clean(game)
     token=prepare(game,seed)
-    proc=subprocess.Popen([str(game/'SCP-A1.exe')],cwd=game)
+    proc=launch_game(game,background)
     try:
         ack=wait_for_start(game,token,seed,timeout,process=proc)
         (attempt/'launch.json').write_text(json.dumps(dict(ack,run_token=token),indent=2),encoding='utf8')
@@ -99,7 +108,8 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False):
             resolved=plan_early_106(graph,resolved,State(sample))
         route=attempt/'resolved-route.json';route.write_text(json.dumps(resolved,indent=2),encoding='utf8')
         log=attempt/'input.jsonl'
-        status=run(argparse.Namespace(game=game,route=route,log=log,stage_timeout=7200 if slow else 210,stale=30,pid=proc.pid,slow_input=slow))
+        status=run(argparse.Namespace(game=game,route=route,log=log,stage_timeout=7200 if slow else 210,stale=30,pid=proc.pid,slow_input=slow,background_process=proc if background else None,
+                                      run_token=token))
         if status:return status,None,proc
         real_seed,elapsed=result(game/'CB-race.tsv',seed)
         audit=tape_status(game)
@@ -134,7 +144,7 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False):
         evidence(game,attempt)
 
 
-def run_replay(game,seed,reference,attempt,slow):
+def run_replay(game,seed,reference,attempt,slow,*,background=False,render=None):
     from navigation import rows,State
     attempt.mkdir(parents=True);clean(game)
     base=json.loads((reference/'reference-candidate.json').read_text('utf8'))
@@ -142,7 +152,7 @@ def run_replay(game,seed,reference,attempt,slow):
         raise ValueError('参考局文件与 A1 记录的校验值不同')
     shutil.copyfile(reference/'CB-take.bin',game/'CB-reference.bin')
     token=prepare(game,seed)
-    proc=subprocess.Popen([str(game/'SCP-A1.exe')],cwd=game)
+    proc=launch_game(game,background)
     try:
         ack=wait_for_start(game,token,seed,startup_timeout(slow),process=proc)
         (attempt/'launch.json').write_text(json.dumps(dict(ack,run_token=token),indent=2),encoding='utf8')
@@ -158,7 +168,12 @@ def run_replay(game,seed,reference,attempt,slow):
                 if st.kill<0 and st.ending!='A1':raise ValueError('重放在 A1 前死亡')
                 if st.ending and st.ending!='A1':raise ValueError('重放进入其他结局')
                 if st.sequence!=last_seq:last_seq=st.sequence;last_update=time.monotonic()
-                if st.ending=='A1' and status[:2]==['finished',token]:break
+                if st.ending=='A1' and status[:2]==['finished',token]:
+                    if render:
+                        render.finish(token,proc)
+                    break
+            if render:
+                render.poll()
             if time.monotonic()-last_update>(180 if slow else 45):raise TimeoutError('重放未取得新的游戏帧')
             time.sleep(.025)
         confirmed_settings(game,seed,token)

@@ -386,10 +386,10 @@ class Checks(unittest.TestCase):
                               inv={'key6'},npcs=[(1,(61.151817,.3213913,126.22754),0,0,False)])
         self.assertTrue(pilot.watch_corridor(state,2))
         self.assertTrue(pilot.remember['testroom_exit_watch'])
-        pilot.walk.assert_called_with(state,[59.724,.302,128],False)
+        pilot.walk.assert_called_with(state,[59.724,.302,128],False,look_at=[61.5,0,128])
         state.pos=(59.724,.302,127.98)
         self.assertTrue(pilot.watch_corridor(state,2))
-        pilot.walk.assert_called_with(state,[60.63,.302,128],False)
+        pilot.walk.assert_called_with(state,[60.63,.302,128],False,look_at=[61.5,0,128])
         pilot.remember.clear()
         door.open=False
         self.assertFalse(pilot.watch_corridor(state,2))
@@ -403,7 +403,7 @@ class Checks(unittest.TestCase):
         state=SimpleNamespace(room='a',room_id=1,pos=(40.38,.302,92.28),doors={7:door},
                               npcs=[(1,(41.2,.32,90.9),0,0,False)])
         self.assertTrue(pilot.watch_corridor(state,2))
-        pilot.walk.assert_called_with(state,[40,.302,92.28],False)
+        pilot.walk.assert_called_with(state,[40,.302,92.28],False,look_at=[40,0,90.5])
 
     def test_cross_open_checkpoint_jamb_before_turning_into_008(self):
         # Seq19097: the waypoint inside 008 is behind the wall to the west.
@@ -413,11 +413,11 @@ class Checks(unittest.TestCase):
         door=SimpleNamespace(pos=(88,0,92),open=True,swing=180)
         state=SimpleNamespace(room_id=1,pos=(87.21349,.302,92.276),doors={7:door},npcs=[])
         self.assertTrue(pilot.watch_corridor(state,2))
-        pilot.walk.assert_called_with(state,[88,.302,92.276],False)
+        pilot.walk.assert_called_with(state,[88,.302,92.276],False,look_at=[88,0,90.5])
         state.room_id=2
         state.pos=(87.99,.302,91.98)
         self.assertTrue(pilot.cross_open_door(state))
-        pilot.walk.assert_called_with(state,[88,.302,91.37],False)
+        pilot.walk.assert_called_with(state,[88,.302,91.37],False,look_at=[88,0,90.5])
         state.pos=(87.99,.302,91.65)
         self.assertFalse(pilot.cross_open_door(state))
         self.assertNotIn('crossing_doorway',pilot.remember)
@@ -434,7 +434,7 @@ class Checks(unittest.TestCase):
         state=SimpleNamespace(room_id=1,pos=(86.06936,.302,71.739105),doors={7:entry,8:leave})
         self.assertTrue(pilot.cross_966_reader(state,2))
         self.assertEqual(pilot.remember['crossing_doorway'],(7,0,1))
-        pilot.walk.assert_called_with(state,[86.06936,.302,72],False)
+        pilot.walk.assert_called_with(state,[86.06936,.302,72],False,look_at=[87.9375,0,72])
         state.pos=(86.7878,.302,71.96064)
         self.assertFalse(pilot.cross_966_reader(state,2))
         state.pos=(87.935,.302,70.44)
@@ -471,7 +471,7 @@ class Checks(unittest.TestCase):
         pilot.leg = [19, 31]
         pilot.remember['left_through_pocket'] = True
         pilot.continue_door_card = Mock(return_value=True)
-        tunnel = SimpleNamespace(room_id=5, room='tunnel')
+        tunnel = SimpleNamespace(room_id=5, room='tunnel',inv={})
         stage = {'goal': 'remote_off'}
         for _ in range(2):
             self.assertFalse(pilot.step(tunnel, stage))
@@ -507,6 +507,19 @@ class Checks(unittest.TestCase):
         pilot.walk(s,(86.4375+.63,.302,72),False)
         pilot.io.set_keys.assert_called_with(['forward'])
 
+    def test_doorway_keeps_clear_lateral_lane_when_173_blocks_the_center(self):
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.walk = Mock()
+        pilot.remember.update(crossing_doorway=(7,2,-1),testroom_exit_watch=True)
+        state = SimpleNamespace(room='room012',pos=(71.8343,.301,108.289),
+                                npcs=((1,(72.2152,.320,108.2918),0,False,True),),
+                                doors={7:SimpleNamespace(pos=(72,0,108),open=True,swing=180,card=0)})
+        self.assertTrue(pilot.cross_open_door(state))
+        _,target,sprint = pilot.walk.call_args.args
+        self.assertEqual(target,[71.8343,.301,107.37])
+        self.assertFalse(sprint)
+        self.assertIn('while watching SCP-173',pilot.detail)
+
     def test_008_inner_airlock_does_not_toggle_alignment_with_turning_inertia(self):
         pilot=Pilot(Mock(frame_timeout=0),None,None,None)
         pilot.walk=Mock()
@@ -514,14 +527,14 @@ class Checks(unittest.TestCase):
         door=SimpleNamespace(pos=(86.84375,0,88.5625),open=True,swing=180)
         state=SimpleNamespace(pos=(86.911934,.302,89.778786),doors={5:door})
         self.assertTrue(pilot.cross_open_door(state))
-        pilot.walk.assert_called_with(state,[86.84375,.302,87.9325],False)
+        pilot.walk.assert_called_with(state,[86.84375,.302,87.9325],False,look_at=[86.84375,0,87.0625])
         # Actual next frames straddled the old .07-unit tolerance.
         state.pos=(86.91507,.302,89.77733)
         self.assertTrue(pilot.cross_open_door(state))
-        pilot.walk.assert_called_with(state,[86.84375,.302,87.9325],False)
+        pilot.walk.assert_called_with(state,[86.84375,.302,87.9325],False,look_at=[86.84375,0,87.0625])
         state.pos=(87.10,.302,89.8)
         self.assertTrue(pilot.cross_open_door(state))
-        pilot.walk.assert_called_with(state,[86.84375,.302,89.8],False)
+        pilot.walk.assert_called_with(state,[86.84375,.302,89.8],False,look_at=[86.84375,0,87.0625])
 
     def test_blink_before_opening_the_testroom_reader(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
@@ -555,11 +568,11 @@ class Checks(unittest.TestCase):
                     io.frames.assert_not_called()
                 self.assertEqual(pilot.last_click,1605.972)
 
-    def test_door_uses_button_on_players_side_of_the_panel(self):
+    def test_ordinary_door_approach_uses_the_center_of_the_players_side(self):
         pilot = Pilot(Mock(frame_timeout=0), None, None, None)
         pilot.walk = Mock()
         door = SimpleNamespace(pos=(38.5, 0.0, 126.0), open=False, card=0)
-        state = SimpleNamespace(pos=(38.25525, .302, 126.64834),
+        state = SimpleNamespace(room='room2', pos=(38.25525, .302, 126.64834),
                                 eye=(38.25525, .9, 126.64834), doors={7: door},
                                 buttons={7: {3: (38.6, .7, 126.6), 4: (38.4, .7, 125.4)}},
                                 closest_door=6)
@@ -567,8 +580,87 @@ class Checks(unittest.TestCase):
         state_arg, standing_position, sprint = pilot.walk.call_args.args
         self.assertIs(state_arg, state)
         self.assertFalse(sprint)
-        self.assertAlmostEqual(standing_position[0], 38.12)
-        self.assertAlmostEqual(standing_position[2], 125.4)
+        self.assertAlmostEqual(standing_position[0], 38.11)
+        self.assertAlmostEqual(standing_position[2], 125.742)
+        self.assertEqual(pilot.walk.call_args.kwargs['look_at'],door.pos)
+
+    def test_open_corridor_movement_can_blend_a_diagonal_turn(self):
+        io = Mock(frame_timeout=0)
+        pilot = Pilot(io, None, None, None)
+        pilot.aim = Mock(return_value=(42,0))
+        state = SimpleNamespace(pos=(0,.3,0), eye=(0,.9,0), yaw=0, npcs=(),
+                                crouch=False, blink=500, room='room2', stamina=100)
+        pilot.walk(state,(-2,.3,2),corner=True)
+        io.set_keys.assert_called_once_with(['forward','left'])
+
+    def test_intersection_rounds_the_actual_path_before_its_center(self):
+        from navigation import Way
+        bend = Way(4,0,(0,.3,1.5),[12])
+        exit_reader = Way(5,37,(-4,.3,1.5),[11])
+        graph = SimpleNamespace(ways={11:bend,12:exit_reader},rooms={4:('room4info',(0,0,1.5))})
+        pilot = Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk = Mock()
+        pilot.route.extend((11,12))
+        state = SimpleNamespace(room='room4info',room_id=4,pos=(0,.3,0),visible={11},npcs=())
+        self.assertIs(pilot.walk_hallway_turn(state,bend),False)
+        _,steering = pilot.walk.call_args.args
+        self.assertLess(steering[0],-.10)
+        self.assertLess(steering[2],bend.pos[2]-.50)
+        samples = pilot.remember['hallway_turn'][1]
+        self.assertGreater(min(((x**2+(z-bend.pos[2])**2)**.5 for x,y,z in samples)),.45)
+        self.assertAlmostEqual(samples[-1][2],bend.pos[2])
+        state.pos = samples[-1]
+        self.assertIs(pilot.walk_hallway_turn(state,bend),True)
+        state.pos = (0,.3,0)
+        graph.ways[12] = Way(4,0,exit_reader.pos,[11])
+        self.assertIsNone(pilot.walk_hallway_turn(state,bend))
+
+    def test_pursuit_door_steps_sideways_then_back_before_closing(self):
+        door = SimpleNamespace(pos=(0,0,0),open=True)
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.walk = Mock()
+        state = SimpleNamespace(pos=(0,.3,.86),closest_door=0,doors={7:door},
+                                buttons={7:{1:(-.6,.7,.10),2:(.6,.7,-.10)}})
+        statue = (0,.3,-.72)
+        self.assertTrue(pilot.approach_far_button(state,7,2,1,statue))
+        self.assertEqual(pilot.walk.call_args.args[1],[-.312,.3,.86])
+        state.pos=(-.312,.3,.86)
+        self.assertTrue(pilot.approach_far_button(state,7,2,1,statue))
+        self.assertEqual(pilot.walk.call_args.args[1],[-.312,.3,.38])
+        self.assertEqual(pilot.walk.call_args.kwargs['look_at'],(0,.8,-.72))
+        state.closest_door=7
+        self.assertFalse(pilot.approach_far_button(state,7,2,1,statue))
+
+    def test_background_sends_one_space_for_the_current_loading_prompt(self):
+        from background_input import BackgroundInput
+        with tempfile.TemporaryDirectory() as directory:
+            io = BackgroundInput.__new__(BackgroundInput)
+            io.loading_prompt = Path(directory)/'CB-loading.tsv'
+            io.last_loading_tick = -1
+            io.release_all,io.tap = Mock(),Mock()
+            self.assertIsNone(io.continue_loading('take'))
+            io.loading_prompt.write_text('old\t270\n',encoding='ascii')
+            self.assertIsNone(io.continue_loading('take'))
+            io.loading_prompt.write_text('take\t270\n',encoding='ascii')
+            self.assertEqual(io.continue_loading('take'),270)
+            self.assertIsNone(io.continue_loading('take'))
+            io.release_all.assert_called_once_with()
+            io.tap.assert_called_once_with('space')
+
+    def test_entrance_zone_server_stairs_finish_the_landing_before_turning(self):
+        from navigation import Way
+        graph = SimpleNamespace(ways={
+            10: Way(4,0,(92.625,.1875,35.5586),[11,12]),
+            11: Way(4,0,(96.25,-1.3125,35.5586),[10]),
+            12: Way(4,0,(92.5,.1875,32.0586),[10]),
+        })
+        pilot = Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk = Mock()
+        state = SimpleNamespace(room='room3servers2',room_id=4,pos=(93.15,.25,35.41))
+        self.assertTrue(pilot.server_stair_landing(state,graph.ways[12]))
+        pilot.walk.assert_called_once_with(state,graph.ways[10].pos,False,look_at=graph.ways[12].pos)
+        state.pos = (92.67,.30,35.56)
+        self.assertFalse(pilot.server_stair_landing(state,graph.ways[12]))
 
     def test_upper_landing_faces_the_open_door_before_crossing_the_trigger(self):
         origin = (32.0, 0.0, 136.0)
@@ -603,6 +695,39 @@ class Checks(unittest.TestCase):
         self.assertFalse(p.wait_for_start_scene(s))
         d.open = True
         self.assertFalse(p.wait_for_start_scene(s))
+
+    def test_control_room_exit_waits_under_cover_for_mtf_at_the_reader(self):
+        room,door_id = 3,7
+        door = SimpleNamespace(room=room,card=2,pos=(103.75,0,30.5625))
+        graph = SimpleNamespace(rooms={room:('room2ccont',(104,0,32))})
+        pilot = Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk,pilot.stop = Mock(),Mock()
+        state = SimpleNamespace(room_id=room,pos=(104.05,.302,27.81),doors={door_id:door},
+                                buttons={door_id:{1:(103.15,.7,30.66),2:(104.35,.7,30.46)}},
+                                npcs=((8,(103.36,.201,30.826),1,False,False),))
+        self.assertTrue(pilot.wait_for_control_patrol(state))
+        pilot.stop.assert_called_once_with()
+        state.pos=(103.87,.302,29.42)
+        self.assertTrue(pilot.wait_for_control_patrol(state))
+        self.assertEqual(pilot.walk.call_args.args[1],[103.87,.302,28.4625])
+        state.npcs=()
+        self.assertFalse(pilot.wait_for_control_patrol(state))
+
+    def test_gate_a_route_visits_the_reader_of_the_closed_tunnel_door(self):
+        graph = Graph([
+            ['graph','1','test'],
+            ['room','1','gatea','136','500','8'],
+            ['way','11','1','0','120.125','495.438','26.938','12','13'],
+            ['way','12','1','0','120.125','495.438','21.062','11','13'],
+            ['way','13','1','7','120.125','495.180','23.438','11','12'],
+            ['end','1'],
+        ])
+        door = SimpleNamespace(pos=(120.125,495,23.438),open=False,card=0,locked=False)
+        state = SimpleNamespace(pos=(120.125,495.427,23.649),visible={11},
+                                room_id=1,doors={7:door},can_use=lambda d:True)
+        self.assertEqual(graph.path(state,graph.ways[12].pos,1,{}),[11,13,12])
+        door.open = True
+        self.assertEqual(graph.path(state,graph.ways[12].pos,1,{}),[11,12])
 
     def test_card_door_on_actual_surveillance_shortcut_stays_in_route_until_open(self):
         graph = Graph([['graph','1','TEST'],['room','3','room2sl','32','0','120'],
@@ -951,7 +1076,7 @@ class Checks(unittest.TestCase):
         state = SimpleNamespace(pos=(87.2122,.302,90.90088),roomdoors={0:10,1:11},doors={10:outer,11:inner},
                                 events={'008':(1,0,0)},inv={'key6':2},mask=2,selected='')
         self.assertFalse(pilot.contain_008(state))
-        pilot.walk.assert_called_with(state,[86.84375,.302,90.90088],False)
+        pilot.walk.assert_called_with(state,[86.84375,.302,90.90088],False,look_at=[86.84375,0,89.125])
         pilot.find_008_suit.assert_not_called()
         state.pos = (86.85,.302,90.145)
         self.assertFalse(pilot.contain_008(state))
@@ -970,7 +1095,7 @@ class Checks(unittest.TestCase):
         inner.open, inner.swing = True, 180
         state.pos = (1.95,.302,.02)
         self.assertFalse(pilot.contain_008(state))
-        pilot.walk.assert_called_with(state,[2.6925,.302,0],False)
+        pilot.walk.assert_called_with(state,[2.6925,.302,0],False,look_at=[3.5625,0,0])
         state.pos = (2.5,.302,.02)
         self.assertFalse(pilot.contain_008(state))
         pilot.manipulate.assert_called_once_with(state,'lid','y',1)
@@ -982,14 +1107,14 @@ class Checks(unittest.TestCase):
         inner=SimpleNamespace(pos=(86.84375,0,88.5625),open=True,swing=180)
         state=SimpleNamespace(pos=(86.85,.302,88.16),doors={10:outer,11:inner},roomdoors={0:10,1:11})
         self.assertTrue(pilot.leave_008(state))
-        pilot.walk.assert_called_with(state,[86.84375,.302,89.1925],False)
+        pilot.walk.assert_called_with(state,[86.84375,.302,89.1925],False,look_at=[86.84375,0,90.0625])
         state.pos=(86.85,.302,89.04)
         self.assertTrue(pilot.leave_008(state))
         pilot.button.assert_called_once_with(state,11,close=True)
         outer.open,outer.swing,inner.open,inner.swing=True,180,False,0
         state.pos=(86.85,.302,90.28)
         self.assertTrue(pilot.leave_008(state))
-        pilot.walk.assert_called_with(state,[86.84375,.302,91.255],False)
+        pilot.walk.assert_called_with(state,[86.84375,.302,91.255],False,look_at=[86.84375,0,92.125])
         state.pos=(86.85,.302,91.1)
         self.assertFalse(pilot.leave_008(state))
 

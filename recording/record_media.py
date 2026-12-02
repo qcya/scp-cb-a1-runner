@@ -187,7 +187,7 @@ def analyze(exe, master, samples, approx_origin, preview=None, required=True):
           'intervals_tested':bins,'audible_intervals':audible,'audio_peak_dbfs':round(peak_db,2),'audio_mean_dbfs':round(mean_db,2)}
     if shots and preview is not None:
         selected=shots[min(len(shots)-1,max(0,len(shots)//2))]/SAMPLE_RATE
-        command(exe,['-loglevel','error','-y','-ss',f'{selected:.3f}','-i',master,'-frames:v','1','-threads','1',preview])
+        command(exe,['-loglevel','error','-y','-ss',f'{selected:.3f}','-i',master,'-frames:v','1','-vf','scale=out_range=full','-pix_fmt','yuvj420p','-threads','1',preview])
     if required and (varied<min(20,ceil(size*.45)) or sum(bool(v) for v in moving)<ceil(bins/2)):
         raise ValueError('Too little moving, visibly contrasting footage across the recording')
     if required and (peak_db < -66 or mean_db < -85 or audible<ceil(bins/2)):

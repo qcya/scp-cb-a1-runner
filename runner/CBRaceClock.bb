@@ -3,6 +3,7 @@
 Global CBRaceArmed%, CBRaceStarted%, CBRaceStartMs%, CBRaceRoom$
 Global CBOneLifeViolation$
 Global CBFrameLimit%, CBFrameStride%, CBFrameTicks%, CBFrameNumber%
+Global CBFrameClock%, CBFrameFolder$, CBFrameStream%
 
 Function CBClockStamp(kind$, nativeMs%)
 	Local f%=OpenFile("CB-clock.tsv")
@@ -13,15 +14,36 @@ Function CBClockStamp(kind$, nativeMs%)
 End Function
 
 Function CBRecordPixels()
-	If CBFrameLimit=0 Or CBRaceStarted=False Or MainMenuOpen Then Return
+	If CBRaceStarted=False Or MainMenuOpen Then Return
+	If CBFrameClock<>0 Then
+		WriteLine CBFrameClock,Str(CBIOTick)+Chr(9)+Str(MilliSecs())
+		If SelectedEnding="A1" Then
+			CloseFile CBFrameClock
+			CBFrameClock=0
+		EndIf
+	EndIf
+	If CBFrameLimit=0 Then Return
 	CBFrameTicks=CBFrameTicks+1
 	If ((CBFrameTicks-1) Mod CBFrameStride)<>0 Then Return
-	Local ts%=MilliSecs(), name$="CB-frames\f"+Right("000000"+Str(CBFrameNumber),6)+".bmp"
+	If CBFrameStream Then
+		Local exported%=CallDLL("CBRender.dll","CBGrabFrame")
+		If exported<>1 Lor SelectedEnding="A1" Or CBFrameNumber+1>=CBFrameLimit Then
+			Local done%=WriteFile("CB-render-finished.tsv")
+			If done<>0 Then
+				WriteLine done,FilmLaunchToken+Chr(9)+Str(CBFrameNumber+1)+Chr(9)+Str(exported)
+				CloseFile done
+			EndIf
+			CBFrameLimit=0
+		EndIf
+		CBFrameNumber=CBFrameNumber+1
+		Return
+	EndIf
+	Local ts%=MilliSecs(), name$=CBFrameFolder+"\f"+Right("000000"+Str(CBFrameNumber),6)+".bmp"
 	If SaveBuffer(BackBuffer(),name) Then
-		Local f%=OpenFile("CB-frames\frames.tsv")
+		Local index$=CBFrameFolder+"\frames.tsv", f%=OpenFile(index)
 		If f<>0 Then
-			SeekFile f,FileSize("CB-frames\frames.tsv")
-			WriteLine f,Str(CBFrameNumber)+Chr(9)+Str(ts)+Chr(9)+Str(CBSequence)
+			SeekFile f,FileSize(index)
+			WriteLine f,Str(CBFrameNumber)+Chr(9)+Str(ts)+Chr(9)+Str(CBIOTick)
 			CloseFile f
 		EndIf
 	EndIf
@@ -39,23 +61,34 @@ Function CBRaceArm()
 		CloseFile ck
 	EndIf
 	CBFrameLimit=0
+	CBFrameStream=False
 	CBFrameTicks=0
 	CBFrameNumber=0
+	If CBFrameClock<>0 Then CloseFile CBFrameClock
+	CBFrameClock=WriteFile("CB-frame-clock.tsv")
+	If CBFrameClock<>0 Then WriteLine CBFrameClock,"tick"+Chr(9)+"winmm_ms"
 	If FileType("CB-frame-capture.txt")=1 Then
 		Local cfg%=ReadFile("CB-frame-capture.txt")
 		If cfg<>0 Then
-			CBFrameLimit=Max(0,Min(36000,Int(ReadLine(cfg))))
+			CBFrameLimit=Max(0,Min(72000,Int(ReadLine(cfg))))
 			CBFrameStride=Max(1,Int(ReadLine(cfg)))
 			CloseFile cfg
 		EndIf
 		If CBFrameLimit>0 Then
 			If FileType("CB-frames")=0 Then CreateDir "CB-frames"
-			Local idx%=WriteFile("CB-frames\frames.tsv")
+			CBFrameFolder="CB-frames\"+FilmLaunchToken
+			CreateDir CBFrameFolder
+			Local idx%=WriteFile(CBFrameFolder+"\frames.tsv")
 			If idx<>0 Then
-				WriteLine idx,"frame"+Chr(9)+"winmm_ms"+Chr(9)+"sample"
+				WriteLine idx,"frame"+Chr(9)+"winmm_ms"+Chr(9)+"tick"
 				CloseFile idx
 			EndIf
 		EndIf
+	EndIf
+	If FileType("CB-render-pipe.txt")=1 Then
+		CBFrameLimit=72000
+		CBFrameStride=1
+		CBFrameStream=True
 	EndIf
 	Local f%=WriteFile("CB-race.tsv")
 	If f<>0 Then

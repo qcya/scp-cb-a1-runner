@@ -67,6 +67,15 @@ def source_digest():
             h.update(p.name.encode()); h.update(p.read_bytes())
     return h.hexdigest()
 
+def resolution(value):
+    try:
+        width,height = map(int,value.lower().split('x'))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError('分辨率格式为 3840x2160') from error
+    if not (640 <= width <= 3840 and 360 <= height <= 2160 and width % 2 == height % 2 == 0):
+        raise argparse.ArgumentTypeError('分辨率须为 640x360 至 3840x2160 范围内的偶数宽高')
+    return width,height
+
 
 def main():
     parser = argparse.ArgumentParser(description='使用自己的 Steam 游戏资源，运行 SCP A1 自动通关脚本。')
@@ -81,6 +90,8 @@ def main():
     parser.add_argument('--early-106-seed', metavar='SEED', help='测试候选缺 008 种子；实机必须确认 008 房间和事件均缺席')
     parser.add_argument('--early-106', action='store_true', help='实验路线：从原生 106 陷坑经口袋隧道解锁轻收容区，再封 008')
     parser.add_argument('--slow-input', action='store_true', help='等待实机采样输入，用于极低帧率诊断')
+    parser.add_argument('--background', action='store_true', help='仅向游戏进程发送键鼠输入，不占用 Windows 前台')
+    parser.add_argument('--resolution',type=resolution,default=(1280,720),metavar='宽x高',help='游戏窗口客户区的原生分辨率')
     args = parser.parse_args()
     if args.first_ticks is not None and (not args.compare_173 or args.first_ticks < 1):
         parser.error('--first-ticks 需要与 --compare-173 同用且必须为正数')
@@ -148,7 +159,8 @@ def main():
                     archive_path.replace(tool)
                 finally: archive_path.unlink(missing_ok=True)
             steam_build.build(inputs,tool,output)
-    return run_steam(game,work/'run',output,args.slow_input,args.early_106,args.early_106_seed)
+    return run_steam(game,work/'run',output,args.slow_input,args.early_106,args.early_106_seed,
+                     background=args.background,size=args.resolution)
 
 
 if __name__ == '__main__':

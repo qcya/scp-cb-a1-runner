@@ -67,6 +67,11 @@ Function CBSnapshot()
 	WriteLine f,"player"+t+CBPos(Collider)+t+Str(EntityYaw(Collider,True))+t+Str(user_camera_pitch)+t+Str(r\obj)+t+r\RoomTemplate\Name+t+CBPos(Camera)
 	WriteLine f,"status"+t+Str(Stamina)+t+Str(BlinkTimer)+t+Str(KillTimer)+t+SelectedEnding+t+Str(InvOpen)+t+sel+t+Str(RemoteDoorOn)+t+Str(WearingGasMask)+t+Str(Contained106)+t+Str(MenuOpen)+t+Str(GodMode)+t+Str(NoClip)+t+Str(Playable)+t+Str(GrabbedEntity)+t+Str(Crouch)+t+Str(MouseSens)+t+Str(InvertMouse)
 	WriteLine f,"closest"+t+Str(ci)+t+Str(cd)+t+Str(ClosestButton)
+	WriteLine f,"health"+t+Str(Injuries)+t+Str(Bloodloss)
+	If CBBackground Then
+		WriteLine f,"display"+t+Str(GraphicWidth)+t+Str(GraphicHeight)
+		WriteLine f,"input"+t+Str(CBInputKeyDown(17))+t+Str(CBInputKeyDown(30))+t+Str(CBInputKeyDown(31))+t+Str(CBInputKeyDown(32))+t+Str(CBInputKeyDown(42))+t+Str(CBInputMouseDown(1))
+	EndIf
 	WriteLine f,"hazmat"+t+Str(WearingHazmat)
 	WriteLine f,"capability"+t+"106sinkhole"
 	For i=0 To MaxItemAmount-1
@@ -76,7 +81,7 @@ Function CBSnapshot()
 		If it\Picked=False And it\collider<>0 Then
 			Local itemtype$=it\itemtemplate\tempname
 			If it\itemtemplate\name="Mastercard" Then itemtype="mastercard"
-			If Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hazmatsuit" Or itemtype="hand" Or itemtype="mastercard" Then
+			If Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hazmatsuit" Or itemtype="hand" Or itemtype="mastercard" Or itemtype="firstaid" Then
 				Local canSee%=False
 				If EntityDistance(Camera,it\collider)<4.0 Then canSee=EntityVisible(Camera,it\collider)
 				WriteLine f,"item"+t+Str(it\collider)+t+itemtype+t+CBPos(it\collider)+t+Str(canSee)
@@ -85,7 +90,7 @@ Function CBSnapshot()
 	Next
 	For e=Each Events
 		Select e\EventName
-			Case "room2sl","room049","008","room079","gateaentrance","gatea","914","room2ccont","room2tesla","106sinkhole"
+			Case "room2sl","room049","008","room079","gateaentrance","gatea","914","room2ccont","room2tesla","106sinkhole","lockroom173"
 				WriteLine f,"event"+t+e\EventName+t+Str(e\room\obj)+t+Str(e\EventState)+t+Str(e\EventState2)+t+Str(e\EventState3)
 		End Select
 	Next

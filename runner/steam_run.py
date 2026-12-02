@@ -51,33 +51,42 @@ def route_file(early_seed=None):
     return early_seed_route(early_seed) if early_seed else Path(__file__).parent/'seeds'/'sprint-route.json'
 
 
-def reference_directory(work, code_hash, early_106=False, early_seed=None):
+def reference_directory(work, code_hash, early_106=False, early_seed=None, *, background=False,size=(1280,720)):
     suffix = '-early-106-'+early_seed if early_seed else ('-early-106' if early_106 else '')
+    if background:
+        suffix += '-background'
+    if size!=(1280,720):
+        suffix += f'-{size[0]}x{size[1]}'
     return work/'references'/(code_hash+suffix)
 
 
-def run_steam(game,work,binary,slow,early_106=False,early_seed=None):
+def run_steam(game,work,binary,slow,early_106=False,early_seed=None,*,background=False,size=(1280,720)):
     import hashlib,json,msvcrt
     work.mkdir(parents=True,exist_ok=True)
     route=route_file(early_seed)
     early_106=early_106 or bool(early_seed)
     seed=json.loads(route.read_text(encoding='utf8'))['seed']
     code_hash=hashlib.sha256(binary.read_bytes()).hexdigest()
-    reference=reference_directory(work,code_hash,early_106,early_seed)
+    reference=reference_directory(work,code_hash,early_106,early_seed,background=background,size=size)
     def new_attempt():
         tag=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         return work/'attempts'/tag
     with (work/'run.lock').open('a+b') as lock:
         lock.seek(0);msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
-        target=prepare_steam(game,work,binary)
+        target=prepare_steam(game,work,binary,*size)
+        marker=target/'CB-background.txt'
+        if background:
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
         if reference.is_dir():
-            return run_replay(target,seed,reference,new_attempt(),slow)
+            return run_replay(target,seed,reference,new_attempt(),slow,background=background)
         (target/'CB-reference.bin').unlink(missing_ok=True)
         first=new_attempt()
-        status,elapsed,proc=try_run(target,route,seed,first,startup_timeout(slow),slow,early_106)
+        status,elapsed,proc=try_run(target,route,seed,first,startup_timeout(slow),slow,early_106,background=background)
         if status:return status
         if proc.poll() is None:proc.terminate();proc.wait(timeout=15)
-        second=new_attempt(); status=run_replay(target,seed,first,second,slow)
+        second=new_attempt(); status=run_replay(target,seed,first,second,slow,background=background)
         if status:return status
         reference.parent.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(dir=reference.parent) as tmp:

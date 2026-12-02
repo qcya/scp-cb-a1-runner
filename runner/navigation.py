@@ -158,8 +158,9 @@ class Graph:
                 if j not in self.ways or j in blocked:
                     continue
                 crossing = state.doors.get(self.reader_crossings.get((i,j)))
-                if (crossing and crossing.card > 0 and not crossing.open
-                        and not crossing.locked and state.can_use(crossing)):
+                if crossing and not crossing.open:
+                    # A direct NPC link can pass through the shut panel. Route
+                    # through its interaction waypoint even for ordinary doors.
                     continue
                 dw = self.ways[j]
                 if allowed_rooms is not None and dw.room not in allowed_rooms:
@@ -202,6 +203,7 @@ class State:
         self.inv_count = 0
         self.last_hit_age_ms = None
         self.hazmat = None
+        self.injuries,self.bloodloss = 0.,0.
         for u in records[1:-1]:
             kind = u[0]
             if kind=='capability':
@@ -217,6 +219,8 @@ class State:
                 self.sens,self.invert = float(u[16]),int(u[17])
             elif kind=='hazmat':
                 self.hazmat = int(u[1])
+            elif kind=='health':
+                self.injuries,self.bloodloss = float(u[1]),float(u[2])
             elif kind=='last_hit_age_ms':
                 self.last_hit_age_ms=int(u[1])
             elif kind=='closest':

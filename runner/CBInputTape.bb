@@ -63,12 +63,19 @@ Function CBTapeFloat#(site%,live#)
 End Function
 
 Function CBIOStep()
+    CBBackgroundStep()
     If CBIO=0 Or CBIOFault Then Return
-    If KeyDown(63) Then CBOneLifeReject("manual save key") : CBIOFail(-7) : Return
+    If CBInputKeyDown(63) Then CBOneLifeReject("manual save key") : CBIOFail(-7) : Return
     CBIOTick=CBIOTick+1
     If CBTapeInt(-2,CBIOTick)<>CBIOTick Then CBIOFail(-2) : Return
-    Local x%=CBTapeInt(-4,MouseX()), y%=CBTapeInt(-5,MouseY()), pointer%=CBTapeInt(-6,KeyDown(66) Or InvOpen Or MenuOpen)
-    If CBIOReplay And pointer Then MoveMouse x,y
+    Local x%=CBTapeInt(-4,CBInputMouseX()), y%=CBTapeInt(-5,CBInputMouseY()), pointer%=CBTapeInt(-6,CBInputKeyDown(66) Or InvOpen Or MenuOpen)
+    If CBIOReplay And pointer Then
+        If CBBackground Then
+            CBLiveX=x : CBLiveY=y
+        Else
+            MoveMouse x,y
+        EndIf
+    EndIf
 End Function
 
 Function CBIOFinish()

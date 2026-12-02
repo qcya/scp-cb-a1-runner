@@ -161,6 +161,20 @@ class NaturallyMissing008Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'没有连通'):
             plan_early_106(self.graph,self.plan,self.state)
 
+    def test_route_to_hole_avoids_native_173_airlock_when_another_path_exists(self):
+        stage = self.plan['stages'][3]
+        entrance = self.graph.room(stage['path'][0])
+        trapped = next(self.graph.room(hop) for hop in stage['path'] if hop['room']=='lockroom')
+        existing = {way.room: node for node,way in self.graph.ways.items()}
+        self.state.room_events[trapped,'lockroom173'] = (0,0,0)
+        from navigation import Way
+        self.graph.rooms[778] = ('room2',(8,0,104))
+        self.graph.ways[779] = Way(778,0,(8,0,104),[existing[entrance],existing[self.hole]])
+        self.graph.ways[existing[entrance]].neighbors.append(779)
+        self.graph.ways[existing[self.hole]].neighbors.append(779)
+        new_stage = plan_early_106(self.graph,self.plan,self.state)['stages'][3]
+        self.assertEqual([h['room'] for h in new_stage['path']], ['914','room2',stage['room']])
+
     def test_unknown_seed_cannot_select_an_unlisted_route(self):
         from steam_run import early_seed_route
         with self.assertRaisesRegex(ValueError,'未收录'):

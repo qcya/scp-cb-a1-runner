@@ -85,8 +85,9 @@ def plan_early_106(graph, standard, state):
     if tunnel is None:
         raise ValueError('本局房间图缺少原版口袋出口 tunnel')
     neighbors = room_neighbors(graph)
+    statue_airlocks = {room for room,event in state.room_events if event=='lockroom173'}
 
-    def shortest(start, destinations, minimum_z, forbidden):
+    def shortest(start, destinations, minimum_z, forbidden, avoid_rooms=(), prefer_without=()):
         previous = {start: None}
         costs = {start: 0}
         queue = [(0,graph.rooms[start][1],start)]
@@ -102,9 +103,11 @@ def plan_early_106(graph, standard, state):
                 return path[::-1]
             for other in neighbors[room]:
                 name, pos = graph.rooms[other]
-                if pos[2] < minimum_z or name in forbidden or (other in holes and other not in destinations):
+                if pos[2] < minimum_z or name in forbidden or other in avoid_rooms or (other in holes and other not in destinations):
                     continue
                 step = 8 if name.startswith('room2tesla') else 1
+                if name in prefer_without:
+                    step += len(graph.rooms)
                 new_cost = cost+step
                 if new_cost >= costs.get(other,float('inf')):
                     continue
@@ -125,6 +128,8 @@ def plan_early_106(graph, standard, state):
                                                      if name.casefold() == stage['room'].casefold()}
             minimum_z = 104 if i <= index else 0
             banned = forbidden | ({'checkpoint1'} if i <= index else set())
+            prefer_without = {'room3servers2'} if stage['goal']=='remote_off' else set()
+            avoid_rooms = statue_airlocks if i == index else set()
             try:
                 hops = [graph.room(p) for p in stage['path']]
             except ValueError:
@@ -132,8 +137,10 @@ def plan_early_106(graph, standard, state):
             valid = (hops and hops[0] == here and hops[-1] in destinations
                      and all(b in neighbors[a] for a,b in zip(hops,hops[1:]))
                      and all(graph.rooms[r][0] not in banned and graph.rooms[r][1][2] >= minimum_z for r in hops)
-                     and not any(r in holes for r in hops[:-1]))
-            path = [room_point(graph,r) for r in hops] if valid else shortest(here,destinations,minimum_z,banned)
+                     and not any(graph.rooms[r][0] in prefer_without for r in hops)
+                     and not any(r in holes or r in avoid_rooms for r in hops[:-1]))
+            path = ([room_point(graph,r) for r in hops] if valid else
+                    shortest(here,destinations,minimum_z,banned,avoid_rooms,prefer_without))
             here = graph.room(path[-1])
             stages[i] = dict(stage,**path[-1],path=path,crossings=len(path)-1)
             if i == index:

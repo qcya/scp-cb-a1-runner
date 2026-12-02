@@ -26,7 +26,7 @@ class Desktop:
         self.u=_user32()
         self.clock=winfunc(ct.WinDLL('winmm'),'timeGetTime',wt.DWORD)
         self.find=winfunc(self.u,'FindWindowW',wt.HWND,wt.LPCWSTR,wt.LPCWSTR)
-        self.send=winfunc(self.u,'SendMessageTimeoutW',ct.c_ssize_t,wt.HWND,wt.UINT,ct.c_size_t,ct.c_ssize_t,wt.UINT,wt.UINT,ct.POINTER(ct.c_size_t))
+        self.post=winfunc(self.u,'PostMessageW',wt.BOOL,wt.HWND,wt.UINT,ct.c_size_t,ct.c_ssize_t)
         self.post_thread=winfunc(self.u,'PostThreadMessageW',wt.BOOL,wt.DWORD,wt.UINT,ct.c_size_t,ct.c_ssize_t)
         self.get_dc=winfunc(self.u,'GetDC',wt.HDC,wt.HWND)
         self.release=winfunc(self.u,'ReleaseDC',ct.c_int,wt.HWND,wt.HDC)
@@ -51,10 +51,10 @@ class Desktop:
             return 0,0
         return r.right-r.left,r.bottom-r.top
 
-    def message(self, hwnd, msg, arg, timeout):
-        received=ct.c_size_t()
-        if not self.send(hwnd,msg,arg,0,2,timeout,ct.byref(received)):
-            raise RuntimeError('The private recorder did not respond')
+    def message(self, hwnd, msg, arg):
+        # WGC calls a COM server and cannot do so inside a synchronous SendMessage.
+        if not self.post(hwnd,msg,arg,0):
+            raise RuntimeError('Could not send a command to the private recorder')
 
     def sample(self, hwnd):
         # The master always comes from Windows Graphics Capture. Read a tiny
@@ -157,12 +157,12 @@ class Recorder:
             self._close_service()
             raise
 
-    def _close_service(self):
+    def _close_service(self, timeout=3):
         if self.proc and self.proc.poll() is None:
             if self.thread_id:
                 self.desktop.post_thread(self.thread_id,0x0012,0,0)  # quit the private tray message pump
             try:
-                self.proc.wait(timeout=3)
+                self.proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 self.proc.terminate()
                 self.proc.wait(timeout=4)
@@ -204,22 +204,22 @@ class Recorder:
                 raise RuntimeError('Game lost focus before capture began')
             before=set(self.attempt.glob('*.mp4'))
             self.started_tick=self.desktop.clock()
-            self.desktop.message(self.hwnd,0x0312,1,18000) # private window-capture command
-            self.ready_tick=self.desktop.clock()
-            if self.desktop.u.GetForegroundWindow()!=self.game_hwnd:
-                self.desktop.message(self.hwnd,0x0402,0,8000)
-                raise RuntimeError('Focus changed while selecting the capture window')
+            self.desktop.message(self.hwnd,0x0312,1) # private window-capture command
             until=time.monotonic()+8
             while time.monotonic()<until:
+                if self.desktop.u.GetForegroundWindow()!=self.game_hwnd:
+                    self.desktop.message(self.hwnd,0x0402,0)
+                    raise RuntimeError('Focus changed while selecting the capture window')
                 created=sorted(set(self.attempt.glob('*.mp4'))-before)
                 if created and created[0].stat().st_size>0:
+                    self.ready_tick=self.desktop.clock()
                     self.raw=created[0]
                     self.metadata['hardware_encoder']=bool(hardware)
                     self.monitor=threading.Thread(target=self._monitor,daemon=True,name='capture-frame-alignment')
                     self.monitor.start()
                     return
                 time.sleep(.08)
-            self.desktop.message(self.hwnd,0x0402,0,8000)
+            self.desktop.message(self.hwnd,0x0402,0)
         raise RuntimeError('Window/audio capture failed using both GPU and software H.264 encoders')
 
     def finish(self, verified_ms=None, archived_proof=None):
@@ -235,8 +235,8 @@ class Recorder:
                 raise RuntimeError('No active game recording')
             self.metadata['fragmented_capture']=self.raw.name
             self.end_request=self.desktop.clock()
-            self.desktop.message(self.hwnd,0x0402,0,30000)
-            self._close_service()
+            self.desktop.message(self.hwnd,0x0402,0)
+            self._close_service(timeout=30)
             self.stop_event.set()
             if self.monitor:
                 self.monitor.join(2)
@@ -259,7 +259,7 @@ class Recorder:
             if elapsed is None:
                 self.metadata['outcome']='unverified attempt'
                 from record_media import command
-                command(self.exe,['-loglevel','error','-y','-ss',f'{max(0,seconds-1.5):.3f}','-i',master,'-frames:v','1','-threads','1',self.attempt/'preview.jpg'])
+                command(self.exe,['-loglevel','error','-y','-ss',f'{max(0,seconds-1.5):.3f}','-i',master,'-frames:v','1','-vf','scale=out_range=full','-pix_fmt','yuvj420p','-threads','1',self.attempt/'preview.jpg'])
                 if (self.attempt/'preview.jpg').is_file():
                     self.metadata['preview']='preview.jpg'
             else:
@@ -304,7 +304,7 @@ class Recorder:
                 self.monitor.join(2)
             if self.hwnd and self.proc and self.proc.poll() is None:
                 try:
-                    self.desktop.message(self.hwnd,0x0402,0,5000)
+                    self.desktop.message(self.hwnd,0x0402,0)
                 except RuntimeError:
                     pass
             self._close_service()
