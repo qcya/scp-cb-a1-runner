@@ -53,7 +53,10 @@ def instrument(src):
         ('Global ShowFPS = GetOptionInt("graphics", "show FPS")',
          'Global ShowFPS = GetOptionInt("graphics", "show FPS")\n'
          'Global CBLogOnly%=FileType("CB-log-only.txt")=1\n'
-         'Global CBWorldDraws%, CBGammaApplied#'),
+         'Global CBWorldDraws%, CBGammaApplied#, CBMaskVignette%, CBMaskFrames%'),
+        ('\t\tShowEntity(GasMaskOverlay)',
+         '\t\tIf CBMaskVignette And (WearingGasMask>0) And (WearingHazmat=0) And (Wearing1499=0) Then\n'
+         '\t\t\tHideEntity(GasMaskOverlay)\n\t\tElse\n\t\t\tShowEntity(GasMaskOverlay)\n\t\tEndIf'),
         ('\n\t\tUpdateBlur(BlurVolume)', '\n\t\tIf Not CBLogOnly Then UpdateBlur(BlurVolume)'),
         ('Max((1.0-SecondaryLightOn)*0.9, darkA)',
          'Max((1.0-SecondaryLightOn)*0.9/Max(ScreenGamma,1.0), darkA)'),
@@ -110,8 +113,17 @@ def instrument(src):
          '\t\t\tText GraphicWidth-97,GraphicHeight-90,Str(QuickLoadPercent)+"%"\n'
          '\t\tElse\n\t\t\tText GraphicWidth-100,GraphicHeight-90,"LOADING: "+QuickLoadPercent+"%",1\n\t\tEndIf'),
     ])
-    rewrite(src/'Effects.bb',[('Function ProcessGammaEffect(gamma#)',
-                              'Function ProcessGammaEffect(gamma#)\n\tCBGammaApplied=gamma')])
+    rewrite(src/'Effects.bb',[
+        ('GammaEffect = LoadEffect_Strict("GFX\\shaders\\Gamma.fx")',
+         'CBMaskVignette=(FileType("GFX\\shaders\\CBGamma.fx")=1)\n'
+         '\tIf CBMaskVignette Then\n\t\tGammaEffect=LoadEffect_Strict("GFX\\shaders\\CBGamma.fx")\n'
+         '\tElse\n\t\tGammaEffect=LoadEffect_Strict("GFX\\shaders\\Gamma.fx")\n\tEndIf'),
+        ('Function ProcessGammaEffect(gamma#)',
+         'Function ProcessGammaEffect(gamma#)\n\tCBGammaApplied=gamma\n'
+         '\tIf CBMaskVignette Then\n\t\tLocal amount#=0.0\n'
+         '\t\tIf (WearingGasMask>0) And (WearingHazmat=0) And (Wearing1499=0) Then amount=0.26 : CBMaskFrames=CBMaskFrames+1\n'
+         '\t\tEffectFloat(GammaEffect,"MaskVignette",amount)\n\tEndIf'),
+    ])
     rewrite(src/'UpdateEvents.bb',[('SelectedEnding = "A1"','SelectedEnding = "A1"\n                                        CBRaceA1()')])
     rewrite(src/'Save.bb',[(f'Function {func}(file$)',f'Function {func}(file$)\n    CBRaceArmed=False') for func in ('LoadGame','LoadGameQuick')])
     for name in ('CBTelemetry.bb','CBRaceClock.bb','CBLocale.bb'):

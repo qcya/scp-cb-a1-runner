@@ -11,6 +11,23 @@ from runner_core import try_run, run_replay, startup_timeout
 from steam_game import find_game
 
 
+def stage_mask_shader(source, target):
+    path = Path('GFX/shaders/Gamma.fx')
+    shader = (source/path).read_text(encoding='ascii')
+    original = 'return tex2D(ColorMap, TexCoord) * Gamma;'
+    if shader.count(original)!=1:
+        raise ValueError('Unexpected native gamma shader')
+    vignette = """float4 pixel = tex2D(ColorMap, TexCoord) * Gamma;
+    float2 edge = TexCoord * 2.0 - 1.0;
+    pixel.rgb *= 1.0 - MaskVignette * smoothstep(0.71, 1.22, length(edge));
+    return pixel;"""
+    staged = shader.replace(original, vignette)
+    staged = staged.replace('uniform float Gamma = 0.5f;', 'uniform float Gamma = 0.5f;\nuniform float MaskVignette = 0.0f;')
+    dest = target/path.with_name('CBGamma.fx')
+    if not dest.is_file() or dest.read_text(encoding='ascii')!=staged:
+        dest.write_text(staged,encoding='ascii')
+
+
 def prepare_steam(source, work, binary, width=1280, height=720, *, log_only=False):
     work.mkdir(parents=True,exist_ok=True)
     source=source.resolve(); target=work/'game'
@@ -26,6 +43,8 @@ def prepare_steam(source, work, binary, width=1280, height=720, *, log_only=Fals
             (dest/'Saves').mkdir(exist_ok=True);(dest/'Maps').mkdir(exist_ok=True)
             find_game(dest);dest.rename(target)
     find_game(target)
+    if not log_only:
+        stage_mask_shader(source,target)
     dest_bin=target/'SCP-A1.exe'
     if not dest_bin.is_file() or dest_bin.read_bytes()!=binary.read_bytes():
         stage=dest_bin.with_suffix('.new');shutil.copy2(binary,stage);os.replace(stage,dest_bin)
@@ -106,9 +125,11 @@ def run_steam(game,work,binary,slow,early_106=False,early_seed=None,*,background
     work.mkdir(parents=True,exist_ok=True)
     route=route_file(early_seed)
     early_106=early_106 or bool(early_seed)
-    seed=json.loads(route.read_text(encoding='utf8'))['seed']
-    code_hash=hashlib.sha256(binary.read_bytes()).hexdigest()
-    reference=reference_directory(work,code_hash,early_106,early_seed,background=background,size=size)
+    route_bytes=route.read_bytes()
+    seed=json.loads(route_bytes)['seed']
+    fingerprint=hashlib.sha256(binary.read_bytes())
+    fingerprint.update(route_bytes)
+    reference=reference_directory(work,fingerprint.hexdigest(),early_106,early_seed,background=background,size=size)
     def new_attempt():
         tag=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         return work/'attempts'/tag

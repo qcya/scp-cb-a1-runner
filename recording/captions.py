@@ -19,6 +19,7 @@ SPEAKERS = (
     ('\\intro\\guard\\', '警卫'),
     ('\\room\\intro\\whatthe.ogg', '警卫'),
     ('\\character\\guard\\', '警卫'),
+    ('\\room\\intro\\pa\\', '广播'),
     ('\\alarm\\', '广播'),
 )
 
@@ -34,6 +35,7 @@ def translation(path):
     sections = ConfigParser(interpolation=None,strict=False)
     with Path(path).open(encoding='utf-8-sig') as source:
         sections.read_file(source)
+    sections.read(Path(__file__).with_name('broadcast-zh.ini'),encoding='utf-8')
     result = {}
     for path in sections.sections():
         source = sections[path]
@@ -55,15 +57,24 @@ def translation(path):
 
 def dialogue_intervals(receipts, token, start_tick, elapsed_ms, dialogues):
     intervals = []
+    records = []
     for record in Path(receipts).read_text(encoding='ascii').splitlines():
         owner, when, asset = record.split('\t')
         if owner != token:
             raise ValueError('Subtitle receipt belongs to a different game process')
-        started = tick_delta(int(when),start_tick)
+        records.append((tick_delta(int(when),start_tick),asset))
+    # These three chamber responses share one stream. The original event
+    # stops the previous response before it starts a new one.
+    local_079 = {rf'sfx\scp\079\{name}.ogg' for name in ('speech','gateb','refuse')}
+    next_response = elapsed_ms
+    for started,asset in reversed(records):
+        end = min(elapsed_ms,next_response) if asset in local_079 else elapsed_ms
         for first,last,text in dialogues.get(asset,()):
-            a,b = max(0,started+first),min(elapsed_ms,started+last)
+            a,b = max(0,started+first),min(end,started+last)
             if b > a:
                 intervals.append((a,b,text))
+        if asset in local_079:
+            next_response = started
     return sorted(intervals)
 
 

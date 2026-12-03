@@ -106,9 +106,6 @@ class NaturallyMissing008Tests(unittest.TestCase):
     def setUp(self):
         from steam_run import early_seed_route
         self.plan = json.loads(early_seed_route('PC011100000110T').read_text('utf8'))
-        # These fixtures exercise the original plan before loading the extra
-        # rooms needed to obtain a stock level-five card.
-        self.plan.pop('access_card')
         # Convert the candidate to a synthetic room-link fixture. These records
         # exercise the native-input contract and are not evidence of a Steam run.
         self.seed = self.plan['seed']
@@ -140,6 +137,8 @@ class NaturallyMissing008Tests(unittest.TestCase):
     def test_fixture_confirms_actual_room_absence_and_first_tunnel(self):
         p = plan_early_106(self.graph,self.plan,self.state)
         self.assertTrue(p['native_008_absent'])
+        self.assertEqual(p['access_card'],'key6')
+        self.assertEqual(p['stages'][2]['goal'],'refine_omni_mask')
         self.assertEqual(p['crossings'],34)
         self.assertEqual(p['stages'][3]['exit'],p['stages'][4]['path'][0])
         self.assertEqual([s['goal'] for s in p['stages'][-4:]],

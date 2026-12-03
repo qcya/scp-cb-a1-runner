@@ -75,7 +75,7 @@ Function CBSnapshot()
 	WriteLine f,"status"+t+Str(Stamina)+t+Str(BlinkTimer)+t+Str(KillTimer)+t+SelectedEnding+t+Str(InvOpen)+t+sel+t+Str(RemoteDoorOn)+t+Str(WearingGasMask)+t+Str(Contained106)+t+Str(MenuOpen)+t+Str(GodMode)+t+Str(NoClip)+t+Str(Playable)+t+Str(GrabbedEntity)+t+Str(Crouch)+t+Str(MouseSens)+t+Str(InvertMouse)
 	WriteLine f,"closest"+t+Str(ci)+t+Str(cd)+t+Str(ClosestButton)
 	WriteLine f,"health"+t+Str(Injuries)+t+Str(Bloodloss)
-	WriteLine f,"graphics"+t+Str(CBLogOnly)+t+Str(ScreenGamma)+t+Str(CBGammaApplied)+t+Str(SecondaryLightOn)+t+Str(CBWorldDraws)+t+Str(CBIOTick)
+	WriteLine f,"graphics"+t+Str(CBLogOnly)+t+Str(ScreenGamma)+t+Str(CBGammaApplied)+t+Str(SecondaryLightOn)+t+Str(CBWorldDraws)+t+Str(CBIOTick)+t+Str(CBMaskFrames)
 	If Curr106<>Null Then WriteLine f,"scp106"+t+Str(Curr106\State)+t+Str(Curr106\Idle)+t+Str(Achievements(AchvTesla))+t+CBPos(Curr106\Collider)
 	If Curr173<>Null Then WriteLine f,"statue"+t+CBPos(Curr173\Collider)+t+Str(Curr173\Idle)
 	If CBBackground Then

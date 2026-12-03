@@ -89,5 +89,39 @@ class RecordingReceipts(unittest.TestCase):
         self.assertFalse((self.game / 'wcap-x64.exe').exists())
 
 
+
+class InteractiveDialogueTests(unittest.TestCase):
+
+    def test_scripted_broadcast_does_not_caption_the_static_gap(self):
+        from captions import dialogue_intervals, translation
+        asset = r'sfx\room\intro\pa\scripted\scripted6.ogg'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pack = root/'subtitles.ini'
+            pack.write_text(
+                '[SFX\\Room\\Intro\\PA\\scripted\\scripted6.ogg]\n'
+                'Person=0\nLinesAmount=1\nTimer1=7.37\nTxt1=old text\n',
+                encoding='utf-8',
+            )
+            receipts = root/'voice.tsv'
+            receipts.write_text(
+                f'token\t2000\t{asset}\ntoken\t3000\tsfx\\alarm\\alarm2_8.ogg\n',
+                encoding='ascii',
+            )
+            cues = dialogue_intervals(receipts,'token',1000,12000,translation(pack))
+        self.assertEqual([(a,b) for a,b,_ in cues],[(3200,6600),(8650,10350)])
+        self.assertTrue(all(text.startswith('\u3010\u5e7f\u64ad\u3011') for _,_,text in cues))
+
+    def test_079_stops_the_old_captions_when_the_chamber_switches_responses(self):
+        from captions import dialogue_intervals
+        speech = r'sfx\scp\079\speech.ogg'
+        gate = r'sfx\scp\079\gateb.ogg'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'voice.tsv'
+            path.write_text(f'token\t1000\t{speech}\ntoken\t3500\t{gate}\n',encoding='ascii')
+            lines = {speech:[(0,3000,'speech'),(3000,5000,'interrupted')],gate:[(500,1500,'gate')]}
+            self.assertEqual(dialogue_intervals(path,'token',1000,6000,lines),
+                             [(0,2500,'speech'),(3000,4000,'gate')])
+
 if __name__ == '__main__':
     unittest.main()

@@ -30,6 +30,14 @@ Function CBLocaleMissing(key$)
 End Function
 
 Function CBLocaleDraw%(key$, x%, y%)
+    If key="Hold "+KeyName(KEY_SPRINT)+" to run." Then Return True
+    If key="Press "+KeyName(KEY_SPRINT)+" to run." Then Return True
+    If key="Press "+KeyName(KEY_INV)+" to open the inventory." Then Return True
+    If key="Press "+KeyName(KEY_BLINK)+" to blink." Then Return True
+    Select key
+        Case "This seed is beatable.", "This seed is 100%-completable.", "This seed is not beatable.", "This seed is not 100%-completable."
+            Return True
+    End Select
     If Not CBLocaleLoaded Then
         CBLocaleLoaded=True
         Local index%=ReadFile("Data\CB-locale.txt")
