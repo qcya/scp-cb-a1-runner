@@ -88,7 +88,7 @@ def reference_directory(work, code_hash, early_106=False, early_seed=None, *, ba
     return work/'references'/(code_hash+suffix)
 
 
-def run_log_batch(game, work, binary, jobs, early_106, early_seed, size, *, difficulty="safe", prefix=None):
+def run_log_batch(game, work, binary, jobs, early_106, early_seed, size, *, difficulty="safe", prefix=None, roll_reference=None):
     route = route_file(early_seed)
     seed = json.loads(route.read_text(encoding='utf8'))['seed']
     batch = work/datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
@@ -101,7 +101,8 @@ def run_log_batch(game, work, binary, jobs, early_106, early_seed, size, *, diff
         (target/'CB-background.txt').touch()
         attempt = directory/'attempt'
         status, elapsed, _ = try_run(target, route, seed, attempt, startup_timeout(False),
-                                     False, early_106 or bool(early_seed), background=True, difficulty=difficulty, prefix=prefix)
+                                     False, early_106 or bool(early_seed), background=True, difficulty=difficulty,
+                                     prefix=prefix,roll_reference=roll_reference)
         return {'job': index, 'status': status, 'wall_ms': elapsed, 'attempt': str(attempt)}
 
     results = []

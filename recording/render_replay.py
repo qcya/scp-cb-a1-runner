@@ -186,6 +186,21 @@ def video_clock(reference,replay,start,elapsed,frames,*,capture_clock=False):
     return f"settb=1/60000,setpts='{expression}',fps=60"
 
 
+def whiteout_end(ffmpeg,raw,captured,start,elapsed):
+    moments = [tick_delta(stamp,start) for _,stamp in captured]
+    first = bisect_left(moments,elapsed)
+    result = subprocess.run([str(ffmpeg),'-hide_banner','-loglevel','error','-nostdin',
+                             '-ss',f'{first/60:.6f}','-i',str(raw),'-an','-frames:v','60',
+                             '-vf','scale=160:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-',
+                             '-f','null','-'],capture_output=True,text=True,check=True)
+    values = [float(line.rsplit('=',1)[1]) for line in result.stdout.splitlines()
+              if line.startswith('lavfi.signalstats.YAVG=')]
+    for index,value in enumerate(values):
+        if value >= 224 and first+index+1<len(moments):
+            return moments[first+index+1]
+    raise ValueError('The native A1 white frame was not found after the ending cue')
+
+
 def export(args,attempt,raw,frames,proof,*,audio_from_replay=False):
     audio_attempt = attempt if audio_from_replay else args.reference
     seed = proof['seed']
@@ -197,14 +212,21 @@ def export(args,attempt,raw,frames,proof,*,audio_from_replay=False):
     _,elapsed,_ = finish
     start = native_start(audio_attempt,seed,elapsed)
     media_ms = elapsed
+    render_ms = elapsed
     has_epilogue = 'ending_screen' in proof
     if has_epilogue:
         if not audio_from_replay:
             raise ValueError('Record the native A1 epilogue audio on the same pass as the picture')
-        final_frame = clock_rows(attempt)[-1][1]
-        media_ms = tick_delta(final_frame,start)+round(1000/60)
-        if media_ms<=elapsed:
+        captured = clock_rows(attempt)
+        render_ms = tick_delta(captured[-1][1],start)+round(1000/60)
+        if render_ms<=elapsed:
             raise ValueError('The native A1 epilogue is missing from the recording')
+        media_ms = render_ms
+    whiteout = getattr(args,'end_on_whiteout',False)
+    if whiteout:
+        if not has_epilogue:
+            raise ValueError('The complete rendered A1 ending is required to locate the native white frame')
+        media_ms = whiteout_end(args.ffmpeg,raw,captured,start,elapsed)
     audit = json.loads(args.audio.with_suffix('.json').read_text('utf-8'))
     offset = tick_delta(start,audit['start_tick'])
     audio_ms = duration(args.ffmpeg,args.audio)*1000
@@ -215,7 +237,7 @@ def export(args,attempt,raw,frames,proof,*,audio_from_replay=False):
     if audio_ms+50<offset+elapsed:
         raise ValueError('The audio timing correction extends past the gameplay recording')
     lengths = []
-    filters = [video_clock(audio_attempt,attempt,start,media_ms,frames,capture_clock=has_epilogue)]
+    filters = [video_clock(audio_attempt,attempt,start,render_ms,frames,capture_clock=has_epilogue)]
     subtitle_source = args.translation or args.game/'Data'/'subtitles.ini'
     if args.translation or subtitle_source.is_file():
         lengths = dialogue_intervals(audio_attempt/'CB-voice.tsv',token,start,media_ms,translation(subtitle_source))
@@ -239,6 +261,7 @@ def export(args,attempt,raw,frames,proof,*,audio_from_replay=False):
                'audio_attempt':str(audio_attempt),
                'recorded_wall_ms':elapsed,'replay_wall_ms':proof['wall_ms'],'rendered_frames':frames,
                'video_ms':media_ms,'audio_advance_ms':audio_advance,
+               'ending_cut':'whiteout' if whiteout else 'full',
                'verified_replay':True,'draft':args.draft,'dialogue_captions':len(lengths),'quality':quality}
     (args.out/'recording.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return receipt
@@ -319,6 +342,8 @@ if __name__=='__main__':
     parser.add_argument('--translation',type=lambda name:Path(name).resolve())
     parser.add_argument('--audio-advance-ms',type=int,default=0,
                         help='Advance process audio by the measured capture delay')
+    parser.add_argument('--end-on-whiteout',action='store_true',
+                        help='Cut the preview at the original A1 white frame')
     parser.add_argument('--draft',action='store_true',help='Render a 1080p60 review copy before final 4K')
     args = parser.parse_args()
     if args.audio_advance_ms<0:

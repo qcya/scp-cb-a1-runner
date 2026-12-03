@@ -158,6 +158,7 @@ Function CBSnapshot()
 		Case "gateaentrance"
 			CBTarget(f,"lift0",r\Objects[0])
 		Case "gatea"
+			CBTarget(f,"106_emergence",r\Objects[3])
 			CBTarget(f,"tunnel",r\Objects[11])
 			CBTarget(f,"bridge",r\Objects[4])
 	End Select

@@ -48,7 +48,14 @@ Function CBIOBegin()
     ; A new reference uses the game clock for the original RNG. Replay
     ; uses the seed observed in that reference, along with its inputs.
     CBPocketSeed = GetRandomSeed() Xor CBTakeSeed
-    If Not PerfectRNG Then SeedRnd CBTapeInt(-9,MilliSecs())
+    Local initialSeed%=MilliSecs()
+    If (Not CBIOReplay) And FileType("CB-roll-seed.txt")=1 Then
+        Local seedFile%=ReadFile("CB-roll-seed.txt")
+        If seedFile=0 Then CBIOFail(-11) : Return
+        initialSeed=Int(ReadLine(seedFile))
+        CloseFile seedFile
+    EndIf
+    If Not PerfectRNG Then SeedRnd CBTapeInt(-9,initialSeed)
     CBIOStatus("active",0)
 End Function
 

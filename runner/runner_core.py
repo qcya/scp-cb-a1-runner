@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import struct
 import time
 from fixed_take import compare
 from dialogue_integrity import verify_audio
@@ -116,6 +117,8 @@ def launch_game(game, background):
 
 def recorded_prefix(take, seed):
     launch = json.loads((take/'launch.json').read_text('utf-8'))
+    route = json.loads((take/'resolved-route.json').read_text('utf-8'))
+    outputs = ['key6','supergasmask'] if route.get('single_card_914') else ['key6','mastercard','supergasmask']
     if launch['seed']!=seed or launch['difficulty']!='Keter':
         raise ValueError('The prefix must come from a fresh Keter run on this map seed')
     events = [json.loads(line) for line in (take/'input.jsonl').read_text('utf-8').splitlines()]
@@ -136,13 +139,30 @@ def recorded_prefix(take, seed):
         if {'key6','supergasmask'}<=set(event['inventory']):
             if [e['goal'] for e in recorded if e['kind']=='checkpoint']!=goals[:checkpoint_count]:
                 continue
-            if [e['outputs'] for e in recorded if e['kind']=='914_single_omni']!=[['key6','mastercard','supergasmask']]:
+            if [e['outputs'] for e in recorded if e['kind']=='914_single_omni']!=[outputs]:
                 continue
             evidence = [e for e in recorded if stage!='early_106' or not e['kind'].startswith('early_106_')]
             candidates[stage] = event['tick'],room,evidence
     if candidates:
         return candidates.get('gate_a',candidates.get('early_106'))
     raise ValueError('The prefix must show native 914 output and all three opening checkpoints')
+
+
+def observed_omni_seed(take, seed):
+    recorded_prefix(take,seed)
+    tape = take/'CB-take.bin'
+    if not tape.is_file():
+        tape = take.parent/'game'/'CB-take.bin'
+    data = tape.read_bytes()
+    magic, first_site, initial_seed = struct.unpack_from('<iii',data)
+    if magic!=0x43425432 or first_site!=-9:
+        raise ValueError('The original tape does not carry the native startup RNG seed')
+    # This stable query is the Keter Very Fine keycard draw in the pinned build.
+    draws = (value for site,value in struct.iter_unpack('<ii',memoryview(data)[4:len(data)-(len(data)-4)%8])
+             if site==436)
+    if next(draws,None)!=0:
+        raise ValueError('The original first stock draw did not produce an Omni')
+    return initial_seed
 
 
 def archive_take(game,attempt,resolved,seed,token,log_only,difficulty,early_106,*,prefix=None,prefix_tick=0):
@@ -184,9 +204,12 @@ def archive_take(game,attempt,resolved,seed,token,log_only,difficulty,early_106,
     receipt['access_card'] = access_card
     if 'refine_omni_mask' in goals:
         mixes = [e['outputs'] for e in events if e.get('kind')=='914_single_omni']
-        if mixes != [['key6','mastercard','supergasmask']]:
+        expected = ['key6','supergasmask'] if resolved.get('single_card_914') else ['key6','mastercard','supergasmask']
+        if mixes != [expected]:
             raise ValueError('Very Fine lacks a receipt for exactly one stock Omni')
         receipt['refinement_outputs'] = mixes[0]
+        if resolved.get('single_card_914'):
+            receipt['refinement_input_card'] = 'key2'
     if card_from_914:
         upgrades = [e['card'] for e in events if e.get('kind')=='914_native_card']
         if upgrades != ['key3','key4']:
@@ -202,6 +225,12 @@ def archive_take(game,attempt,resolved,seed,token,log_only,difficulty,early_106,
         if [e['kind'] for e in transitions] != expected:
             raise ValueError('缺少本局陷坑、口袋维度和隧道解锁的连续实录')
         receipt.update(strategy='early_106', sinkhole_events=transitions)
+        with (game/'CB-race.tsv').open(encoding='ascii',newline='') as source:
+            pocket_entries = sum(row['event']=='room' and row['value']=='pocketdimension'
+                                 for row in csv.DictReader(source,delimiter='\t'))
+        if resolved.get('single_card_914') and pocket_entries!=1:
+            raise ValueError('This route must pass through the pocket dimension exactly once')
+        receipt['pocket_entries'] = pocket_entries
         if resolved.get('native_008_absent'):
             receipt['native_008_absent']=True
     receipt['opening_guard_exit']=confirmed_opening(game,seed,token)
@@ -216,11 +245,15 @@ def archive_take(game,attempt,resolved,seed,token,log_only,difficulty,early_106,
     return elapsed
 
 
-def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=False,difficulty="safe",prefix=None):
+def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=False,difficulty="safe",prefix=None,roll_reference=None):
     from controller import run
     from navigation import rows,Graph,State
     from live_plan import plan_for_map, plan_early_106
     attempt.mkdir(parents=True);clean(game)
+    roll_file = game/'CB-roll-seed.txt'
+    roll_file.unlink(missing_ok=True)
+    if roll_reference:
+        roll_file.write_text(f'{observed_omni_seed(roll_reference,seed)}\n',encoding='ascii')
     prefix_tick,prefix_room,prefix_events = 0,'',[]
     if prefix:
         if not (background and early_106 and difficulty=='keter'):
@@ -248,10 +281,12 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=Fa
         confirmed_settings(game,seed,token,perfect_rng=False)
         graph=Graph(native_map)
         requested=json.loads(route.read_text('utf8'))
+        requested['difficulty']=difficulty
+        if roll_reference or (prefix and json.loads((prefix/'resolved-route.json').read_text('utf-8')).get('single_card_914')):
+            requested['single_card_914']=True
         resolved=requested if requested.get('require_absent_008') else plan_for_map(graph,requested)
         if early_106:
             resolved=plan_early_106(graph,resolved,State(sample))
-        resolved['difficulty']=difficulty
         route=attempt/'resolved-route.json';route.write_text(json.dumps(resolved,indent=2),encoding='utf8')
         log=attempt/'input.jsonl'
         status=run(argparse.Namespace(game=game,route=route,log=log,stage_timeout=7200 if slow else 210,stale=30,pid=proc.pid,slow_input=slow,background_process=proc if background else None,
@@ -265,6 +300,7 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=Fa
     finally:
         if proc.poll() is None:proc.terminate();proc.wait(timeout=15)
         evidence(game,attempt)
+        roll_file.unlink(missing_ok=True)
         if prefix:
             (game/'CB-prefix.txt').unlink(missing_ok=True)
             (game/'CB-reference.bin').unlink(missing_ok=True)

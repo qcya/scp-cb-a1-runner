@@ -98,9 +98,13 @@ def main():
                         help='并行启动 N 个独立游戏进程，只跑逻辑和日志')
     parser.add_argument('--log-prefix',type=Path,
                         help='从头重放指定 Keter 实跑至已验证的节点，再接手后半程')
+    parser.add_argument('--roll-reference',type=Path,
+                        help='复用实跑已观测的开局随机种子，在 914 只加工二级卡和面具')
     args = parser.parse_args()
     if args.log_prefix and (not args.log_jobs or args.difficulty!='keter' or not args.early_106_seed):
         parser.error('--log-prefix 需要 --log-jobs、Keter 和对应的 106 陷坑种子')
+    if args.roll_reference and (args.log_prefix or not args.log_jobs or args.difficulty!='keter' or not args.early_106_seed):
+        parser.error('--roll-reference 需要新开的 Keter 后台日志局')
     if args.log_jobs is not None and args.log_jobs < 1:
         parser.error('--log-jobs 需要正整数')
     if args.first_ticks is not None and (not args.compare_173 or args.first_ticks < 1):
@@ -171,7 +175,8 @@ def main():
             steam_build.build(inputs,tool,output)
     if args.log_jobs:
         return run_log_batch(game, work/'log-runs', output, args.log_jobs, args.early_106,
-                             args.early_106_seed, args.resolution, difficulty=args.difficulty, prefix=args.log_prefix)
+                             args.early_106_seed, args.resolution, difficulty=args.difficulty,
+                             prefix=args.log_prefix,roll_reference=args.roll_reference)
     return run_steam(game,work/'run',output,args.slow_input,args.early_106,args.early_106_seed,
                      background=args.background,size=args.resolution,difficulty=args.difficulty)
 
