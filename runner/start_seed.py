@@ -7,14 +7,16 @@ import tempfile
 import time
 
 
-def prepare(game_dir, seed):
+def prepare(game_dir, seed, *, difficulty="safe"):
+    if difficulty not in ("safe", "keter"):
+        raise ValueError("Unsupported filming difficulty")
     if not seed.isascii() or not seed.isprintable() or not 1 <= len(seed) <= 15:
         raise ValueError("Use 1..15 printable ASCII seed characters")
     game_dir = Path(game_dir)
     if not (game_dir / "options.ini").is_file():
         raise ValueError(f"No options.ini in game directory {game_dir}")
     token = secrets.token_hex(16)
-    contents = (seed + "\r\n" + token + "\r\n").encode("ascii")
+    contents = f"{seed}\r\n{token}\r\n{difficulty}\r\n".encode("ascii")
     target = game_dir / "CB-newrun.txt"
     with tempfile.NamedTemporaryFile(dir=game_dir, delete=False) as out:
         out.write(contents)
@@ -32,7 +34,7 @@ def prepare(game_dir, seed):
     return token
 
 
-def wait_for_start(game_dir, token, seed, timeout=900, process=None):
+def wait_for_start(game_dir, token, seed, timeout=900, process=None, *, difficulty="safe"):
     path = Path(game_dir) / "CB-newrun-status.tsv"
     stop = time.monotonic() + timeout
     while time.monotonic() < stop:
@@ -43,7 +45,7 @@ def wait_for_start(game_dir, token, seed, timeout=900, process=None):
         except (OSError, UnicodeError):
             parts = []
         if len(parts) == 5 and parts[0] == token:
-            if parts[1] != seed or parts[2] != "0" or parts[3].lower() != "safe" or parts[4] != "start":
+            if parts[1] != seed or parts[2] != "0" or parts[3].lower() != difficulty or parts[4] != "start":
                 raise RuntimeError(f"Incorrect initial game state: {parts!r}")
             return {"seed": parts[1], "intro": False, "difficulty": parts[3], "room": parts[4]}
         time.sleep(0.05)

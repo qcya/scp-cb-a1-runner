@@ -92,9 +92,15 @@ def main():
     parser.add_argument('--slow-input', action='store_true', help='等待实机采样输入，用于极低帧率诊断')
     parser.add_argument('--background', action='store_true', help='仅向游戏进程发送键鼠输入，不占用 Windows 前台')
     parser.add_argument('--resolution',type=resolution,default=(1280,720),metavar='宽x高',help='游戏窗口客户区的原生分辨率')
+    parser.add_argument('--difficulty', choices=('safe','keter'), default='safe',
+                        help='Select the stock difficulty for fresh takes')
     parser.add_argument('--log-jobs', type=int, metavar='N',
                         help='并行启动 N 个独立游戏进程，只跑逻辑和日志')
+    parser.add_argument('--log-prefix',type=Path,
+                        help='从头重放指定 Keter 实跑至已验证的节点，再接手后半程')
     args = parser.parse_args()
+    if args.log_prefix and (not args.log_jobs or args.difficulty!='keter' or not args.early_106_seed):
+        parser.error('--log-prefix 需要 --log-jobs、Keter 和对应的 106 陷坑种子')
     if args.log_jobs is not None and args.log_jobs < 1:
         parser.error('--log-jobs 需要正整数')
     if args.first_ticks is not None and (not args.compare_173 or args.first_ticks < 1):
@@ -165,9 +171,9 @@ def main():
             steam_build.build(inputs,tool,output)
     if args.log_jobs:
         return run_log_batch(game, work/'log-runs', output, args.log_jobs, args.early_106,
-                             args.early_106_seed, args.resolution)
+                             args.early_106_seed, args.resolution, difficulty=args.difficulty, prefix=args.log_prefix)
     return run_steam(game,work/'run',output,args.slow_input,args.early_106,args.early_106_seed,
-                     background=args.background,size=args.resolution)
+                     background=args.background,size=args.resolution,difficulty=args.difficulty)
 
 
 if __name__ == '__main__':

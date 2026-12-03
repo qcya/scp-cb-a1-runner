@@ -1,6 +1,7 @@
 ; Game-local controls. These wrappers never move the system cursor in this mode.
 Global CBBackground% = (FileType("CB-background.txt") = 1)
 Global CBLiveSequence%, CBLiveAcknowledged%, CBLiveX%, CBLiveY%, CBLiveTotalX%, CBLiveTotalY%
+Global CBBurstKind%, CBBurstTarget%, CBBurstOpen%, CBBurstUntil%, CBBurstConsumed%, CBBurstEpoch%
 Global CBLiveDX%, CBLiveDY%, CBLivePointer%, CBLoadingActive%
 Dim CBLiveKeys%(66), CBLiveKeyUsed%(66), CBLiveButtons%(3), CBLiveButtonUsed%(3)
 
@@ -23,6 +24,15 @@ Function CBBackgroundStep()
         For i=0 To 3
             CBLiveButtons(i)=ReadInt(f)
         Next
+        If Not Eof(f) Then
+            Local burstKind%=ReadInt(f), burstTarget%=ReadInt(f), burstOpen%=ReadInt(f)
+            Local burstEpoch%=ReadInt(f)
+            If burstEpoch<>CBBurstEpoch Then
+                CBBurstEpoch=burstEpoch
+                CBBurstKind=burstKind : CBBurstTarget=burstTarget : CBBurstOpen=burstOpen
+                CBBurstUntil=CBIOTick+60 : CBBurstConsumed=False
+            EndIf
+        EndIf
     EndIf
     CloseFile f
     If sequence=CBLiveSequence And sequence<>CBLiveAcknowledged Then
@@ -33,6 +43,19 @@ Function CBBackgroundStep()
             CBLiveAcknowledged=sequence
         EndIf
     EndIf
+End Function
+
+; One tick of click input, consumed only by the original in-range selection.
+Function CBWorldClick%(kind%,target%,doorOpen%=0)
+    If FilmLaunchDifficulty<>KETER Then Return False
+    Local hit%=False
+    If CBBurstKind=kind And CBBurstTarget=target And CBBurstOpen=doorOpen And (Not CBBurstConsumed) Then
+        If CBIOTick<=CBBurstUntil And (Not InvOpen) And (Not MenuOpen) And BlinkTimer>=0 And Playable Then
+            hit=True
+            CBBurstConsumed=True
+        EndIf
+    EndIf
+    Return CBTapeInt(8900+kind,hit)
 End Function
 
 Function CBInputKeyDown%(key%)

@@ -28,12 +28,15 @@ class BackgroundInput(WinInput):
         self.sequence = 0
         self.keys = [0] * 67
         self.mouse = [0] * 4
+        self.burst = (0,0,0)
+        self.burst_epoch = 0
+        self.burst_started = 0.0
         self.publish()
 
     def publish(self):
         self.sequence += 1
-        packet = struct.pack('<76i', self.sequence, *self.position, *self.motion,
-                             *self.keys, *self.mouse)
+        packet = struct.pack('<80i', self.sequence, *self.position, *self.motion,
+                             *self.keys, *self.mouse, *self.burst, self.burst_epoch)
         self.pending.write_bytes(packet)
         deadline = time.monotonic() + 0.25
         while True:
@@ -94,6 +97,19 @@ class BackgroundInput(WinInput):
             self.keys[SCANS[name]] += 3
         self.held = wanted
         self.publish()
+
+    def world_burst(self, kind, target, door_open=False):
+        request = (kind, target, int(door_open))
+        now = time.monotonic()
+        if request != self.burst or kind and now-self.burst_started>1.01:
+            self.burst = request
+            self.burst_epoch += 1
+            self.burst_started = now
+            self.publish()
+
+    def release_all(self):
+        self.world_burst(0,0)
+        super().release_all()
 
     def mouse_down(self, button='left'):
         index = ('left', 'right', 'middle').index(button) + 1

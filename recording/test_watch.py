@@ -1,6 +1,7 @@
 """A recording can only be cropped against its own finished game."""
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -87,6 +88,16 @@ class RecordingReceipts(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'pinned'):
                     wcap_for(self.game)
         self.assertFalse((self.game / 'wcap-x64.exe').exists())
+
+    @unittest.skipUnless(sys.platform=='win32','Native rendering is Windows-only')
+    def test_epilogue_frames_stay_on_their_audio_clock_after_the_logic_tape_stops(self):
+        from render_replay import video_clock
+        stamps = ['tick\twinmm_ms']
+        stamps.extend(f'{min(frame,60)}\t{1000+round(frame*1000/60)}' for frame in range(240))
+        (self.take/'CB-frame-clock.tsv').write_text('\n'.join(stamps)+'\n',encoding='ascii')
+        expression = video_clock(self.take,self.take,1000,4000,240,capture_clock=True)
+        self.assertIn('2000.000+(N-120)',expression)
+        self.assertNotIn('4000.000+(N-120)',expression)
 
 
 

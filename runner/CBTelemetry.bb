@@ -58,7 +58,9 @@ End Function
 Function CBSnapshot()
 	If Collider=0 Or Camera=0 Or PlayerRoom=Null Then Return
 	Local now%=MilliSecs()
-	If now>=CBLastSample And now-CBLastSample<75 Then Return
+	Local sampleInterval%=75
+	If FilmLaunchDifficulty=KETER Then sampleInterval=32
+	If now>=CBLastSample And now-CBLastSample<sampleInterval Then Return
 	CBLastSample=now
 	CBWriteGraph()
 	Local f%=WriteFile("CB-telemetry.tsv")
@@ -75,7 +77,7 @@ Function CBSnapshot()
 	WriteLine f,"status"+t+Str(Stamina)+t+Str(BlinkTimer)+t+Str(KillTimer)+t+SelectedEnding+t+Str(InvOpen)+t+sel+t+Str(RemoteDoorOn)+t+Str(WearingGasMask)+t+Str(Contained106)+t+Str(MenuOpen)+t+Str(GodMode)+t+Str(NoClip)+t+Str(Playable)+t+Str(GrabbedEntity)+t+Str(Crouch)+t+Str(MouseSens)+t+Str(InvertMouse)
 	WriteLine f,"closest"+t+Str(ci)+t+Str(cd)+t+Str(ClosestButton)
 	WriteLine f,"health"+t+Str(Injuries)+t+Str(Bloodloss)
-	WriteLine f,"graphics"+t+Str(CBLogOnly)+t+Str(ScreenGamma)+t+Str(CBGammaApplied)+t+Str(SecondaryLightOn)+t+Str(CBWorldDraws)+t+Str(CBIOTick)+t+Str(CBMaskFrames)
+	WriteLine f,"graphics"+t+Str(CBLogOnly)+t+Str(ScreenGamma)+t+Str(CBGammaApplied)+t+Str(SecondaryLightOn)+t+Str(CBWorldDraws)+t+Str(CBIOTick)+t+Str(CBMaskFrames)+t+Str(CBGammaUnderground)+t+Str(CBGammaSurface)
 	If Curr106<>Null Then WriteLine f,"scp106"+t+Str(Curr106\State)+t+Str(Curr106\Idle)+t+Str(Achievements(AchvTesla))+t+CBPos(Curr106\Collider)
 	If Curr173<>Null Then WriteLine f,"statue"+t+CBPos(Curr173\Collider)+t+Str(Curr173\Idle)
 	If CBBackground Then
@@ -92,7 +94,7 @@ Function CBSnapshot()
 			Local itemtype$=it\itemtemplate\tempname
 			If it\itemtemplate\name="Mastercard" Then itemtype="mastercard"
 			If it\itemtemplate\name="Playing Card" Then itemtype="playing_card"
-			If Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hazmatsuit" Or itemtype="hand" Or itemtype="mastercard" Or itemtype="playing_card" Or itemtype="firstaid" Or itemtype="finefirstaid" Then
+			If it=ClosestItem Or Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hazmatsuit" Or itemtype="hand" Or itemtype="mastercard" Or itemtype="playing_card" Or itemtype="firstaid" Or itemtype="finefirstaid" Then
 				Local canSee%=False
 				If EntityDistance(Camera,it\collider)<4.0 Then canSee=EntityVisible(Camera,it\collider)
 				WriteLine f,"item"+t+Str(it\collider)+t+itemtype+t+CBPos(it\collider)+t+Str(canSee)

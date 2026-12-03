@@ -3,6 +3,7 @@
 Global CBRaceArmed%, CBRaceStarted%, CBRaceStartMs%, CBRaceRoom$
 Global CBOneLifeViolation$
 Global CBInvClockPaused%, CBInvClockOpened%, CBInvClockTotal%, CBTimerFinal%
+Global CBEndingVoice%, CBEndingStatMs%
 
 Function CBRaceActiveMs%(now%)
     Local paused%=CBInvClockTotal
@@ -38,13 +39,17 @@ Function CBUpdateInventoryTimer()
     EndIf
 End Function
 
+Function CBTimerLabel$(ms%)
+    Local minutes$=Str(Int(ms/60000))
+    If Len(minutes)<2 Then minutes="0"+minutes
+    Return minutes+":"+Right("00"+Str((ms/1000) Mod 60),2)+"."+Right("000"+Str(ms Mod 1000),3)
+End Function
+
 Function CBDrawRaceTimer()
     If Not CBRaceStarted Or MainMenuOpen Or CBOneLifeViolation<>"" Then Return
     Local ms%=CBTimerFinal
     If ms<0 Then ms=CBRaceActiveMs(MilliSecs())
-    Local minutes$=Str(Int(ms/60000))
-    If Len(minutes)<2 Then minutes="0"+minutes
-    Local label$=minutes+":"+Right("00"+Str((ms/1000) Mod 60),2)+"."+Right("000"+Str(ms Mod 1000),3)
+    Local label$=CBTimerLabel(ms)
     Local margin%=Max(8,Int(GraphicHeight*0.014))
     SetFont Font3
     Local x%=GraphicWidth-margin-StringWidth(label)
@@ -67,9 +72,16 @@ End Function
 
 Function CBRecordPixels()
 	If CBRaceStarted=False Or MainMenuOpen Then Return
+	Local finished%=SelectedEnding="A1"
+	If finished And CBFrameStream And FilmLaunchDifficulty=KETER Then
+		finished=False
+		If CBEndingStatMs<>0 And CBEndingVoice<>0 Then
+			If MilliSecs()-CBEndingStatMs>=2000 And (Not ChannelPlaying(CBEndingVoice)) Then finished=True
+		EndIf
+	EndIf
 	If CBFrameClock<>0 Then
 		WriteLine CBFrameClock,Str(CBIOTick)+Chr(9)+Str(MilliSecs())
-		If SelectedEnding="A1" Then
+		If finished Then
 			CloseFile CBFrameClock
 			CBFrameClock=0
 		EndIf
@@ -79,7 +91,14 @@ Function CBRecordPixels()
 	If ((CBFrameTicks-1) Mod CBFrameStride)<>0 Then Return
 	If CBFrameStream Then
 		Local exported%=CallDLL("CBRender.dll","CBGrabFrame")
-		If exported<>1 Lor SelectedEnding="A1" Or CBFrameNumber+1>=CBFrameLimit Then
+		If exported<>1 Or finished Or CBFrameNumber+1>=CBFrameLimit Then
+			If finished And exported=1 And CBEndingStatMs<>0 Then
+				Local ending%=WriteFile("CB-ending.tsv")
+				If ending<>0 Then
+					WriteLine ending,FilmLaunchToken+Chr(9)+Str(CBTimerFinal)+Chr(9)+CBTimerLabel(CBTimerFinal)+Chr(9)+Str(CBEndingStatMs)+Chr(9)+Str(MilliSecs())
+					CloseFile ending
+				EndIf
+			EndIf
 			Local done%=WriteFile("CB-render-finished.tsv")
 			If done<>0 Then
 				WriteLine done,FilmLaunchToken+Chr(9)+Str(CBFrameNumber+1)+Chr(9)+Str(exported)
@@ -110,6 +129,8 @@ Function CBRaceArm()
 	CBInvClockPaused=False
 	CBInvClockTotal=0
 	CBTimerFinal=-1
+	CBEndingVoice=0
+	CBEndingStatMs=0
 	Local ck%=WriteFile("CB-clock.tsv")
 	If ck<>0 Then
 		WriteLine ck,"event"+Chr(9)+"seed"+Chr(9)+"winmm_ms"
@@ -170,7 +191,7 @@ Function CBRaceFrame()
         CBOneLifeReject("death")
         Return
     EndIf
-	If IntroEnabled Or SelectedDifficulty<>difficulties(SAFE) Or UsedConsole Or Contained106 Or GodMode Or NoClip Or InfiniteStamina Then
+	If IntroEnabled Or SelectedDifficulty<>difficulties(FilmLaunchDifficulty) Or UsedConsole Or Contained106 Or GodMode Or NoClip Or InfiniteStamina Then
 		CBRaceRecord("invalid",0,"settings or state changed")
 		CBRaceArmed=False
 		Return

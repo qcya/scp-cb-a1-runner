@@ -38,4 +38,13 @@ def apply(root, source):
          'If ((Not CBBackground) And api_GetFocus() = 0) Lor steamOverlayActive Then'),
         ('\n\t\tDrawGUI()\n', '\n\t\tDrawGUI()\n\t\tCBBackgroundDrawPointer()\n'),
     ])
+    rewrite(root/'Items.bb', [
+        ('If MouseHit1 Then PickItem(ClosestItem)',
+         'If MouseHit1 Or CBWorldClick(1,ClosestItem\\collider) Then PickItem(ClosestItem)'),
+    ])
+    rewrite(root/'Main.bb', [
+        ('If MouseUp1 Then\n\t\t\tMouseUp1 = False\n\t\t\tIf ClosestDoor <> Null Then',
+         'If MouseUp1 Or CBWorldClick(2,ClosestDoor\\frameobj,Abs(Int(ClosestDoor\\open))) Then\n'
+         '\t\t\tMouseUp1 = False\n\t\t\tIf ClosestDoor <> Null Then'),
+    ])
     shutil.copy2(source/'CBBackground.bb', root/'CBBackground.bb')

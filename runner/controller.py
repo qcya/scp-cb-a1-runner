@@ -54,9 +54,28 @@ class Pilot:
         self.allowed_rooms = None
         self.leg = None
         self.intent_target = None
+        self.fast = False
+        self.keep_sprint = False
+        self.next_burst = (0,0,False)
 
     def stop(self):
-        self.io.set_keys([])
+        self.io.set_keys(['sprint'] if self.keep_sprint else [])
+
+    def burst(self, kind, target, opened=False):
+        if self.fast:
+            self.next_burst = kind,target,opened
+            return True
+        return False
+
+    def direction_keys(self,yaw):
+        keys=[]
+        if abs(yaw)<67.5:
+            keys.append('forward')
+        elif abs(yaw)>112.5:
+            keys.append('back')
+        if 22.5<abs(yaw)<157.5:
+            keys.append('left' if yaw>0 else 'right')
+        return keys
 
     def reset(self):
         self.route.clear()
@@ -77,9 +96,11 @@ class Pilot:
         dyaw=(yaw-s.yaw+180)%360-180
         dpitch=pitch-s.pitch
         gain=max(.08,(s.sens+.6)*.30)
-        limit = 64 if tracking else 95
-        mx=round(clamp(-.48*dyaw/gain,-limit,limit))
-        my=round(clamp(.48*dpitch/gain,-65,65))*(-1 if s.invert else 1)
+        limit = (32 if tracking else 47) if self.fast else (64 if tracking else 95)
+        steering = .38 if self.fast else .48
+        mx=round(clamp(-steering*dyaw/gain,-limit,limit))
+        my_limit = limit if self.fast else 65
+        my=round(clamp(steering*dpitch/gain,-my_limit,my_limit))*(-1 if s.invert else 1)
         if hasattr(s, 'sequence'):
             gameplay = can_probe_look(s)
             change = self.io.observe_look(s.sequence,s.yaw,s.pitch,mx,my,gameplay,s.invert)
@@ -89,30 +110,52 @@ class Pilot:
             elif isinstance(change,str) and self.write:
                 self.write('mouse_axis', axis=change, sequence=s.sequence)
         if mx or my:
-            if not tracking and max(abs(mx),abs(my))>=9:
+            if not self.fast and not tracking and max(abs(mx),abs(my))>=9:
                 self.io.look(mx,my,duration=.070)
             else:
                 self.io.mouse_move(mx,my)
         return dyaw,dpitch
 
-    def walk(self,s,p,sprint=True,*,corner=False,look_at=None):
+    def walk(self,s,p,sprint=True,*,corner=False,look_at=None,watch_statue=True):
         if sprint and s.crouch and time.monotonic() - self.last_stand > .55:
             # Stock crouch toggles and automatically disables sprint. A low
             # pickup must not leave the rest of the route in crouch mode.
             self.last_stand = time.monotonic()
             self.io.tap('crouch')
-        statue = self.testroom_statue(s)
+        statue = self.testroom_statue(s) if watch_statue else None
         nearby = [(n,q) for n,q,state,idle,visible in s.npcs
                   if not idle and visible and abs(q[1]-s.pos[1])<2.4 and flat(s.pos,q)<6]
-        if statue is None:
+        if statue is None and watch_statue:
             statue = next((q for n,q in nearby if n==1), None)
+        if self.fast and watch_statue and self.remember.get('closet_retreat'):
+            center = self.remember['closet_retreat']
+            if s.room not in ('room2closets','room3_2') or flat(s.pos,center)>9.5:
+                self.remember.pop('closet_retreat',None)
+            else:
+                statue = next((q for kind,q,_,idle,_ in s.npcs
+                               if kind==1 and not idle and flat(q,s.pos)<5),None)
+                look_at = center[0],s.eye[1],center[2]
+        if self.fast and self.remember.get('save_closet_sprint') and not self.remember.get('closet_retreat'):
+            sprint = False
+        if self.keep_sprint and statue is None and s.room in HALLWAYS:
+            old_man = next((q for kind,q,state,idle,_ in s.npcs
+                            if kind==2 and state < -10 and not idle
+                            and abs(q[1]-s.pos[1])<1.1 and flat(q,s.pos)<3.2),None)
+            distance = flat(s.pos,p)
+            if old_man and distance>.8:
+                ux,uz = (p[0]-s.pos[0])/distance,(p[2]-s.pos[2])/distance
+                dx,dz = old_man[0]-s.pos[0],old_man[2]-s.pos[2]
+                ahead,side = ux*dx+uz*dz,ux*dz-uz*dx
+                if .1<ahead<1.8 and abs(side)<.55:
+                    offset = math.copysign(.68,side)
+                    p = old_man[0]+uz*offset,s.pos[1],old_man[2]-ux*offset
         if statue is not None or look_at is not None:
             # Choose movement independently of the fixed statue or door gaze.
             if statue is not None:
                 self.aim(s,(statue[0],statue[1]+.5,statue[2]))
                 dx,dz = p[0]-s.pos[0],p[2]-s.pos[2]
                 width = math.hypot(dx,dz)
-                if look_at is None and width>.8 and abs(statue[1]-s.pos[1])<.48:
+                if (self.fast or look_at is None) and width>.8 and abs(statue[1]-s.pos[1])<.48:
                     ux,uz = dx/width,dz/width
                     sx,sz = statue[0]-s.pos[0],statue[2]-s.pos[2]
                     ahead,side = ux*sx+uz*sz,ux*sz-uz*sx
@@ -134,9 +177,10 @@ class Pilot:
                 keys.append('left' if angle>0 else 'right')
             distance = flat(s.pos,p)
             pulling_away = statue is not None and flat(p,statue)>flat(s.pos,statue)+.12
-            sprinting = (statue is not None and (distance>1.1 or pulling_away and distance>.40)
+            sprinting = (self.fast and distance>.36
+                         or statue is not None and (distance>1.1 or pulling_away and distance>.40)
                          or corner and statue is None and 'forward' in keys and distance>.35)
-            if keys and sprint and sprinting and getattr(s,'stamina',0)>12:
+            if self.keep_sprint or (keys and sprint and sprinting and getattr(s,'stamina',0)>12):
                 keys.append('sprint')
             self.io.set_keys(keys)
             return
@@ -149,6 +193,12 @@ class Pilot:
         if 0<s.blink<95 and s.room!='room2testroom2' and not self.statue_in_sight(s) and time.monotonic()-self.last_blink>2.2:
             self.last_blink=time.monotonic()
             self.io.tap('blink')
+        if self.fast:
+            keys=self.direction_keys(yaw)
+            if self.keep_sprint or (sprint and keys and s.stamina>12 and flat(s.pos,p)>.42):
+                keys.append('sprint')
+            self.io.set_keys(keys)
+            return
         keys=[]
         turn = abs(yaw)
         if turn<65:
@@ -171,12 +221,20 @@ class Pilot:
             self.remember['testroom_exit_watch'] = True
         if not self.remember.get('testroom_exit_watch'):
             return None
+        barrier = self.remember.get('testroom_barrier')
+        if self.fast and barrier and getattr(s,'statue',None):
+            _,axis,sign = barrier
+            known = s.statue
+            if (0 < (s.pos[axis]-known[axis])*sign < 22 and abs(s.pos[1]-known[1])<.65
+                    and abs(s.pos[2-axis]-known[2-axis])<1.45):
+                # Keter's statue can open a normal door and cross this
+                # straight corridor before the camera can turn 180 degrees.
+                return known
         if active is None:
             # The native observer lists every NPC within 15 world units. An
             # absent statue can also have become idle in a scripted event.
             self.remember.pop('testroom_exit_watch', None)
             return None
-        barrier = self.remember.get('testroom_barrier')
         if barrier:
             door_id, axis, sign = barrier
             door = s.doors.get(door_id)
@@ -213,6 +271,9 @@ class Pilot:
         ordinary_hallway = (not getattr(door,'card',0)
                             and self.graph.rooms[s.room_id][0] in (HALLWAYS | {'start'})
                             and self.graph.rooms[next_room][0] in HALLWAYS)
+        if self.fast and not getattr(door,'card',0):
+            ordinary_hallway |= bool({'room2testroom2','room2closets'} & {
+                s.room,self.graph.rooms[next_room][0]})
         if door.swing < 70 or (not watching and not ordinary_hallway and progress < -.45):
             return False
         if ordinary_hallway and not watching and self.leg and next_room in self.leg:
@@ -226,6 +287,24 @@ class Pilot:
         return self.cross_open_door(s)
 
     def wait_for_gate_patrol(self,s,next_room):
+        next_name = self.graph.rooms[next_room][0]
+        if self.fast and ((s.room=='room2ccont' and next_name=='room3servers2')
+                          or (s.room=='room3servers2' and next_name=='room2z3')) and -.25<s.pos[1]<.95:
+            server = self.graph.rooms[next_room if next_name=='room3servers2' else s.room_id][1]
+            # Hold behind the eastern staircase wall when the live patrol
+            # occupies the lower room. Its attack can reach the first flight.
+            cover = server[0]+4.95,s.pos[1],server[2]-.80
+            patrol_below = any(kind==8 and not idle and -3.2 < pos[1]-server[1] < -.8
+                               and flat(pos,server)<5.2 for kind,pos,_,idle,_ in s.npcs)
+            if patrol_below and flat(s.pos,cover)<3.0:
+                self.detail = 'waiting behind the server stairs for the lower patrol'
+                gaze = server[0]+3.1,s.eye[1],server[2]
+                if s.room=='room2ccont' and flat(s.pos,cover)>.18:
+                    self.walk(s,cover,False,look_at=gaze)
+                else:
+                    self.stop()
+                    self.aim(s,gaze,tracking=True)
+                return True
         if s.room!='room3servers2' or self.graph.rooms[next_room][0]!='room2z3' or s.pos[1]<0:
             return False
         a,b = self.graph.rooms[s.room_id][1],self.graph.rooms[next_room][1]
@@ -502,7 +581,7 @@ class Pilot:
                                 and not self.statue_in_sight(s))
                 statue = self.testroom_statue(s) if self.remember.get('testroom_exit_watch') else None
                 retreating = statue and not align and flat(target,statue)>flat(s.pos,statue)+.13
-                if keep_running or retreating:
+                if self.fast or keep_running or retreating:
                     self.walk(s,target,True,corner=True,look_at=gaze)
                 else:
                     self.walk(s,target,False,look_at=gaze)
@@ -519,8 +598,12 @@ class Pilot:
 
     def close_ready_door(self, s, door_id, progress):
         door = s.doors[door_id]
-        if (not .30 <= progress <= .90 or door.swing < 179.9 or getattr(door,'card',0)
-                or getattr(s,'closest_door',0)!=door_id or s.blink<=0
+        if self.fast and s.room=='room2closets' and 'key1' not in s.inv:
+            # This dead-end uses the same door on the return trip. Closing
+            # it twice keeps the player here for the forced blink sequence.
+            return
+        if (not .30 <= progress <= .90 or (not self.fast and door.swing < 179.9) or getattr(door,'card',0)
+                or (not self.fast and getattr(s,'closest_door',0)!=door_id) or s.blink<=0
                 or getattr(s,'inv_open',False) or getattr(s,'menu',False)):
             return
         if any(kind==1 and not idle and visible and flat(s.pos,pos)<4
@@ -529,8 +612,10 @@ class Pilot:
         now = time.monotonic()
         previous, sent_at = self.remember.get('door_action',(None,0))
         if previous == (door_id,True) and now-sent_at < .28:
+            self.burst(2,door_id,True)
             return
-        self.io.click()
+        if not self.burst(2,door_id,True):
+            self.io.click()
         self.last_click = time.monotonic()
         self.remember['door_action'] = (door_id,True),self.last_click
         if self.write:
@@ -661,6 +746,10 @@ class Pilot:
                         or (statue[axis]-door.pos[axis])*sign >= -.22):
                     continue
                 self.remember['testroom_barrier'] = (door_id,axis,sign)
+                if self.fast:
+                    if door.open:
+                        self.close_ready_door(s,door_id,(s.pos[axis]-door.pos[axis])*sign)
+                    return False
                 self.detail = 'closing the crossed door while watching 173'
                 if door.open and door.swing >= 180:
                     if not self.approach_far_button(s,door_id,axis,sign,statue):
@@ -761,6 +850,31 @@ class Pilot:
                 return 0 if abs(origin[0]-entrance.pos[0]) > abs(origin[2]-entrance.pos[2]) else 2
         return None
 
+    def skirt_door_statue(self,s,door,axis,statue):
+        if axis is None or statue is None or abs(statue[1]-s.pos[1])>.48:
+            return False
+        lateral = 2-axis
+        direction = math.copysign(1,door.pos[axis]-s.pos[axis])
+        if not -.55 < direction*(statue[axis]-s.pos[axis]) < 2.05:
+            return False
+        if not .30 < direction*(door.pos[axis]-statue[axis]) < 2.1:
+            return False
+        center = door.pos[lateral]
+        if abs(statue[lateral]-center)>.61:
+            return False
+        # Use the wider side of the corridor. Following the current player
+        # lane can run the collider into the wall beside the statue.
+        away = math.copysign(1,center-statue[lateral])
+        lane = clamp(statue[lateral]+away*.66,center-.60,center+.60)
+        across = abs(s.pos[lateral]-lane)<.13 or direction*(s.pos[axis]-statue[axis])>.12
+        target = list(s.pos)
+        target[lateral] = lane
+        target[axis] = statue[axis]+direction*(.68 if across else -.55)
+        gaze = statue[0],statue[1]+.5,statue[2]
+        self.detail = 'taking the wider lane around SCP-173 before opening the door'
+        self.walk(s,target,True,look_at=gaze,watch_statue=False)
+        return True
+
     def button(self,s,door_id,force=False,close=False):
         d=s.doors.get(door_id)
         if d is None:
@@ -833,7 +947,16 @@ class Pilot:
                 self.remember['door_card'] = (door_id,tool,now+max(20,2*self.stall_window))
                 self.stationary_at,self.stationary_since = s.pos,now
                 return False
+        rush_door = self.fast and not d.card and not force and custom_axis is None and not close
+        if rush_door and flat(s.pos,d.pos)<1.72:
+            self.burst(2,door_id)
+        if rush_door and self.skirt_door_statue(s,d,face,statue):
+            return False
         if s.closest_door==door_id and ((not force and custom_axis is None) or s.closest_button==b):
+            if rush_door and self.burst(2,door_id):
+                if flat(s.pos,d.pos)>.41:
+                    self.walk(s,d.pos,True,look_at=door_gaze)
+                return False
             if gaze is not None:
                 self.aim(s,gaze)
             # Take a fresh blink interval behind a closed, confirmed barrier.
@@ -987,6 +1110,13 @@ class Pilot:
 
     def go(self,s,p,room,threshold=.48,visible=False):
         self.intent_target = tuple(round(v,3) for v in p)
+        if (self.fast and self.graph.rooms[room][0]=='room2closets'
+                and 'key1' not in s.inv):
+            self.remember['save_closet_sprint'] = True
+        if (self.fast and s.room=='room2closets' and room!=s.room_id
+                and 'key1' in s.inv and 'gasmask' in s.inv):
+            self.remember['closet_retreat'] = self.graph.rooms[s.room_id][1]
+            self.remember.pop('save_closet_sprint',None)
         if flat(s.pos,p)<=threshold and abs(s.pos[1]-p[1])<1.05:
             self.stop()
             return True
@@ -1095,11 +1225,16 @@ class Pilot:
             return False
         i,p=min(options,key=lambda v:metric(v[1],anchor))
         self.detail='picking up '+name
+        if self.fast and flat(s.pos,p)<1.8 and not getattr(s,'inv_open',False):
+            self.burst(1,i)
+            if s.closest_item==i:
+                self.stop()
+                return False
         if (name=='key2' and s.room=='room2testroom2' and s.closest_item!=i
                 and self.cross_key2_door(s,p)):
             return False
         nearest_type,nearest_pos=s.items.get(s.closest_item,('',None))
-        output_obstacle = (collecting_output and nearest_pos is not None
+        output_obstacle = (collecting_output and not self.fast and nearest_pos is not None
                            and nearest_type!='key6' and s.inv_count<9
                            and flat(nearest_pos,anchor)<.75 and flat(p,anchor)<.75)
         if s.closest_item==i or output_obstacle or (nearest_type in also_needed and nearest_type not in s.inv):
@@ -1115,6 +1250,12 @@ class Pilot:
                 self.remember['item_pressed'] = s.closest_item,now
             else:
                 self.stop()
+        elif self.fast and i in s.item_los and math.dist(s.eye,p)<1.62:
+            if math.dist(s.eye,p)<1.05:
+                self.aim(s,p)
+                self.stop()
+            else:
+                self.walk(s,p,False,look_at=p)
         elif i in s.item_los and math.dist(s.eye,p)<1.12:
             # The stock hand uses a cached 1.2-unit camera radius. Aim from
             # across the desk and let its normal 700ms distance cache refresh.
@@ -1227,7 +1368,17 @@ class Pilot:
         item,kit = min(nearby,key=lambda entry:flat(entry[1],center))
         self.detail = 'walking around the 914 cabinet for the first aid kit'
         distance = math.dist(s.eye,kit)
-        if distance<1.02 and (s.closest_item==item or item in s.item_los):
+        if self.fast and distance<1.8:
+            self.burst(1,item)
+            if s.closest_item==item:
+                self.stop()
+                return False
+            closest_name, closest_pos = s.items.get(s.closest_item,('',None))
+            if closest_name=='paper' and flat(closest_pos,kit)<.85:
+                self.burst(1,s.closest_item)
+                self.stop()
+                return False
+        elif not self.fast and distance<1.02 and (s.closest_item==item or item in s.item_los):
             return self.pickup(s,'firstaid',s.room_id,kit)
 
         # Approach from the open aisle beside the output cabinet. A direct
@@ -1245,7 +1396,12 @@ class Pilot:
         if self.remember.get('first_aid_aisle'):
             lane[axis] = kit[axis]+.44*toward_center
             lane[lateral] = kit[lateral]+.62*from_tray
-        self.walk(s,lane,False)
+        if self.fast and flat(s.pos,lane)<.09:
+            self.stop()
+            self.aim(s,kit)
+        else:
+            kit_gaze = kit if self.fast and self.remember.get('first_aid_aisle') else None
+            self.walk(s,lane,self.fast,look_at=kit_gaze)
         return False
 
     def face_914_controls(self, s):
@@ -1408,6 +1564,13 @@ class Pilot:
                     self.remember['first_aid_checked'] = True
                     if has_kit and self.write:
                         self.write('914_first_aid', tick=getattr(s,'tick',None), native_timer=timer)
+                if self.fast:
+                    if 'paper' in s.inv and timer<580:
+                        self.equip(s,'paper',drop=True)
+                        return False
+                    if s.inv_open:
+                        self.io.tap('inventory')
+                        return False
                 self.wait_at_914_output(s)
                 return False
             self.phase = 'collect'
@@ -1435,10 +1598,13 @@ class Pilot:
                 self.write('914_single_omni', outputs=[*cards,'supergasmask'], tick=getattr(s,'tick',None))
         for name in needed:
             if name not in s.inv:
-                if getattr(s,'tick',None) is not None and not s.closest_item and flat(s.pos,output_pos)<1.55 and s.roomdoors.get(1) in s.doors:
-                    item = next((pos for kind,pos in s.items.values() if kind==name and flat(pos,output_pos)<.75),None)
-                    if item:
-                        self.wait_at_914_output(s,item)
+                if getattr(s,'tick',None) is not None and flat(s.pos,output_pos)<1.55 and s.roomdoors.get(1) in s.doors:
+                    target = next(((handle,pos) for handle,(kind,pos) in s.items.items()
+                                   if kind==name and flat(pos,output_pos)<.75),None)
+                    if self.fast and target:
+                        self.burst(1,target[0])
+                    if target and (not s.closest_item or self.fast and s.closest_item!=target[0]):
+                        self.wait_at_914_output(s,target[1])
                         return False
                 self.pickup(s, name, s.room_id, output_pos, needed, True)
                 return False
@@ -1452,7 +1618,7 @@ class Pilot:
             self.detail = 'applying the first aid kit'
             self.stop()
             return True
-        min_injuries = .25 if after_pocket and kit=='finefirstaid' else .5 if after_pocket else 1.
+        min_injuries = .25 if self.fast or after_pocket and kit=='finefirstaid' else .5 if after_pocket else 1.
         if (getattr(s,'injuries',0)<=min_injuries and getattr(s,'bloodloss',0)<8) or any(
                 kind in (1,2) and not idle and math.dist(s.pos,pos)<9
                 for kind,pos,state,idle,visible in s.npcs):
@@ -1484,6 +1650,12 @@ class Pilot:
                  (0,6.35,None),(5.6875,6.35,None),(5.6875,4.7,None),
                  (5.6875,3.8125,inner_id),(5.6875,3.23,None),
                  (5.125,2.70,None),(5.125,-1.15,None)]
+        if self.fast:
+            # Round both bends inside the measured floor of the lower corridor.
+            steps[3:5] = [(right,forward,None) for right,forward in (
+                (0,5.80),(.08,6.07),(.25,6.24),(.53,6.35),
+                (5.08,6.35),(5.36,6.28),(5.58,6.11),(5.6875,5.80),
+            )]
         if leaving:
             steps = steps[-2::-1]
         key = '079_return_step' if leaving else '079_entry_step'
@@ -1501,9 +1673,10 @@ class Pilot:
                 if door.swing < 80:
                     self.stop()
                     return False
-            if flat(s.pos,point) > .16:
+            reach = .22 if self.fast and reader is None else .16
+            if flat(s.pos,point) > reach:
                 self.detail = 'returning from SCP-079' if leaving else 'approaching SCP-079'
-                self.walk(s,point,reader is None and flat(s.pos,point)>1.5)
+                self.walk(s,point,self.fast or reader is None and flat(s.pos,point)>1.5)
                 return False
             index += 1
             self.remember[key] = index
@@ -1982,6 +2155,12 @@ class Pilot:
         if exit_door is None:
             return False
         origin = self.graph.rooms[s.room_id][1]
+        x, y, z = (v - c for v, c in zip(s.pos, origin))
+        if self.fast and y>1.43 and x>5.20:
+            self.detail='cutting diagonally across the upper landing'
+            x_aim,z_aim = (10.33,2.43) if x>10.50 else (5.08,.29)
+            self.walk(s,(origin[0]+x_aim,s.pos[1],origin[2]+z_aim),True,watch_statue=False)
+            return True
         if not exit_door.open and exit_door.swing <= 0:
             # The graph's center can be visible behind the observation glass
             # even when the walkable lane bends along its north edge.
@@ -1996,27 +2175,32 @@ class Pilot:
             self.route.clear()
             self.route_key = None
             return False
-        x, y, z = (v - c for v, c in zip(s.pos, origin))
         # 173_opt.rmesh's actual 173scene_activated trigger advances the
         # scene by itself once entered. It is on the safe upper landing.
         in_trigger = 4.75 < x < 5.5 and 1.46875 < y < 3 and -.75 < z < 1.25
-        if in_trigger:
+        if in_trigger or self.fast and x<=5.20:
             self.remember['waiting_for_guard'] = True
         if self.remember.get('waiting_for_guard'):
             # Descend while the stock scene runs. Stop beside the lower
             # observation desks, outside the native 2.5-unit attack at exit.
             stairs = origin[0]+4.75,s.pos[1],origin[2]+3.91
-            cover = origin[0]+2.75,s.pos[1],origin[2]+4.03
+            cover = origin[0]+(1.70 if self.fast else 2.75),s.pos[1],origin[2]+4.03
+            statue = getattr(s,'statue',None)
+            gaze = ((statue[0],statue[1]+.45,statue[2]) if self.fast and statue
+                    else (origin[0]+.23,origin[1]+.45,origin[2]+3.00))
             if y>.62 or z<3.74:
                 self.detail = 'descending beside the observation-room wall during the opening'
-                self.walk(s,stairs,False)
+                if self.fast:
+                    self.walk(s,stairs,True,look_at=gaze if y<1.4 else None,watch_statue=y<1.4)
+                else:
+                    self.walk(s,stairs,self.fast)
             elif flat(s.pos,cover)>.16:
                 self.detail = 'moving to the lower observation room cover'
-                self.walk(s,cover,False)
+                self.walk(s,cover,self.fast,look_at=gaze if self.fast else None)
             else:
                 self.detail = 'watching the opening from the lower observation room'
                 self.stop()
-                self.aim(s,(origin[0]+.23,origin[1]+.45,origin[2]+3.00),tracking=True)
+                self.aim(s,gaze,tracking=True)
             return True
         # The open doorway on this landing is centered at local (5.4375, .25).
         # Its perpendicular neighbor is visible from across a solid wall.
@@ -2097,6 +2281,8 @@ class Pilot:
 
     def step(self,s,stage):
         goal=stage['goal']
+        self.keep_sprint = self.fast and getattr(s,'mask',0)==2
+        self.next_burst=(0,0,False)
         if goal == 'early_106':
             result = self.early_106(s,stage)
             if result is not None:
@@ -2117,7 +2303,7 @@ class Pilot:
             return False
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
             return False
-        if goal in ('pickup_key4','remote_off') and self.repel_106_after_pocket(s,stage):
+        if not self.fast and goal in ('pickup_key4','remote_off') and self.repel_106_after_pocket(s,stage):
             return False
         if s.room == 'room079' and goal == 'remote_on' and not self.walk_079(s,leaving=True):
             return False
@@ -2267,6 +2453,8 @@ def run(args):
     path=game/'CB-telemetry.tsv'
     slow_input=getattr(args,'slow_input',False)
     background=getattr(args,'background_process',None)
+    prefix_tick=getattr(args,'prefix_tick',0)
+    prefix_events=getattr(args,'prefix_events',())
     frame_timeout=getattr(args,'frame_timeout',20.0) if slow_input else 0
     if slow_input and frame_timeout<=0:
         raise ValueError('Frame timeout must be positive')
@@ -2315,7 +2503,7 @@ def run(args):
             if previous is not None and s.sequence==previous:
                 if io is not None and now-last_new>input_release:
                     io.release_all()
-                time.sleep(.018)
+                time.sleep(.007 if plan.get('difficulty')=='keter' and background else .018)
                 continue
             if previous is not None and s.sequence<previous:
                 raise ValueError('Game restarted during attempt')
@@ -2339,9 +2527,24 @@ def run(args):
             if s.god or s.noclip:
                 raise ValueError('God mode / noclip active')
             if io is None:
+                if prefix_tick:
+                    from runner_core import tape_status
+                    status=tape_status(game)
+                    if status[0:2]==['diverged',args.run_token]:
+                        raise ValueError(f'The fresh 914 prefix diverged at tick {status[2]}, query {status[3]}')
+                    if status[0:2]!=['handoff',args.run_token] or s.tick < prefix_tick:
+                        previous,last_new=s.sequence,now
+                        continue
                 if s.ending or s.kill<0 or s.contained or s.menu or not s.playable or s.inv_open:
                     raise ValueError('Start with a fresh playable run and menus closed')
-                if s.room!='start' or any(key.startswith('key') for key in s.inv):
+                if prefix_tick:
+                    if s.room!=args.prefix_room or s.mask!=2 or not {'key6','supergasmask'}<=s.inv.keys():
+                        raise ValueError('The fresh replay did not reproduce the handoff room, mask and Omni')
+                    if s.room=='914' and 'firstaid' not in s.inv:
+                        raise ValueError('The fresh 914 replay did not reproduce the first aid pickup')
+                    if s.room=='room2ccont' and (not s.remote or not s.events.get('gateaentrance',(0,0,0))[2]):
+                        raise ValueError('The fresh replay did not restore the remote controls for Gate A')
+                elif s.room!='start' or any(key.startswith('key') for key in s.inv):
                     raise ValueError('A fresh post-intro start without access cards is required')
                 try:
                     def read_frame():
@@ -2383,9 +2586,17 @@ def run(args):
                     time.sleep(.08)
                     continue
                 pilot=Pilot(io,game,graph,record)
+                pilot.fast = plan.get('difficulty')=='keter' and bool(background)
                 alive_since=time.monotonic()
-                record('start',seed=s.seed,player=s.pos,room=s.room,waypoints=len(graph.ways),
-                       graphics=s.graphics)
+                if prefix_tick:
+                    for event in prefix_events:
+                        log.write(json.dumps(dict(event,replayed_prefix=True),ensure_ascii=False)+'\n')
+                        idx+=event['kind']=='checkpoint'
+                    record('prefix_handoff',tick=s.tick,room=s.room,inventory=list(s.inv),
+                           prefix_ticks=prefix_tick,trace_ticks=int(status[3]))
+                else:
+                    record('start',seed=s.seed,player=s.pos,room=s.room,waypoints=len(graph.ways),
+                           graphics=s.graphics)
             previous,last_new=s.sequence,now
             if (s.scp106 and not tesla_seen
                     and (s.scp106[2] or s.room.startswith('room2tesla') and s.scp106[0]<=-10000)):
@@ -2419,7 +2630,10 @@ def run(args):
                        game_keys=s.input_keys,contacts=s.contacts,
                        stuck_seconds=round(now-pilot.stationary_since,1),live_rooms=sorted(pilot.allowed_rooms or ()))
                 last_log,last_room=now,s.room
-            if pilot.step(s,stage):
+            step_done=pilot.step(s,stage)
+            if pilot.fast:
+                io.world_burst(*pilot.next_burst)
+            if step_done:
                 record('checkpoint',index=idx,goal=stage['goal'],seq=s.sequence,room=s.room,inventory=list(s.inv))
                 if idx+1>=len(plan['stages']):
                     raise ValueError('Route ended without an in-game ending')

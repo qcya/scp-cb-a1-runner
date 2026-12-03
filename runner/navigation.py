@@ -302,6 +302,9 @@ class State:
                 self.tick = int(u[6])
                 if len(u)>7:
                     self.graphics['mask_vignette_frames'] = int(u[7])
+                if len(u)>9:
+                    self.graphics['underground_gamma_frames'] = int(u[8])
+                    self.graphics['surface_gamma_frames'] = int(u[9])
             elif kind=='scp106':
                 self.scp106 = float(u[1]), bool(int(u[2])), bool(int(u[3]))
                 if len(u)>=7:

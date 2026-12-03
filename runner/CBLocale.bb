@@ -29,7 +29,7 @@ Function CBLocaleMissing(key$)
     EndIf
 End Function
 
-Function CBLocaleDraw%(key$, x%, y%)
+Function CBLocaleDraw%(key$, x%, y%, trailing$="")
     If key="Hold "+KeyName(KEY_SPRINT)+" to run." Then Return True
     If key="Press "+KeyName(KEY_SPRINT)+" to run." Then Return True
     If key="Press "+KeyName(KEY_INV)+" to open the inventory." Then Return True
@@ -64,10 +64,19 @@ Function CBLocaleDraw%(key$, x%, y%)
                 Local scale#=GraphicHeight/2160.0
                 If scale<>1.0 Then ScaleImage label\picture,scale,scale
             EndIf
-            DrawImage label\picture,x-ImageWidth(label\picture)/2,y
+            If trailing<>"" Then
+                DrawImage label\picture,x,y
+                Text x+ImageWidth(label\picture)+4,y,trailing
+            Else
+                DrawImage label\picture,x-ImageWidth(label\picture)/2,y
+            EndIf
             Return True
         EndIf
     Next
     If CBLocaleReady Then CBLocaleMissing(key) : Return True
     Return False
+End Function
+
+Function CBEndingLine(key$, original$, value$, x%, y%)
+    If Not CBLocaleDraw("ending:"+key,x,y,value) Then Text x,y,original+value
 End Function

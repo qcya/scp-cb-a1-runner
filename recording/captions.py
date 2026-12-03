@@ -8,6 +8,7 @@ from record_media import tick_delta
 
 SPEAKERS = (
     ('\\ending\\gatea\\ci.ogg', '混沌分裂者'),
+    ('\\ending\\gatea\\endinga1.ogg', '机动特遣队'),
     ('\\ending\\gatea\\franklin.ogg', '广播'),
     ('\\ending\\gatea\\stoprightthere.ogg', '机动特遣队'),
     ('\\scp\\079\\', 'SCP-079'),
@@ -48,7 +49,8 @@ def translation(path):
             elapsed = round(1000*source.getfloat(f'timer{number}',fallback=0))
             text = cue_text(source.get(f'txt{number}', ''))
             if elapsed>0 and text:
-                lines.append((offset,offset+elapsed,f'【{speaker}】{text}' if speaker else text))
+                label = '指挥部' if name.endswith('\\ending\\gatea\\endinga1.ogg') and number in (3,8) else speaker
+                lines.append((offset,offset+elapsed,f'【{label}】{text}' if label else text))
             offset += max(0,elapsed)
         if lines:
             result[name] = lines

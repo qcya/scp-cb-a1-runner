@@ -46,6 +46,12 @@ MESSAGES.update({
     'ui:loading-title': ('设施载入中','white'),
     'ui:loading': ('加载','white'),
     'ui:continue': ('按任意键继续','white'),
+    **{f'ending:{key}': (label,'white') for key,label in {
+        'title':'游戏结束', 'result':'结局', 'time':'通关用时', 'seed':'地图种子',
+        'encountered':'遭遇的 SCP', 'unlocked':'解锁的成就', 'rooms':'探索的房间',
+        'documents':'发现的文件', 'refined':'914 加工的物品',
+        'achievements':'成就', 'menu':'主菜单',
+    }.items()},
     'Press Left Shift to run.': ('按左 Shift 键疾跑。','white'),
     'You bandaged the wounds and took a painkiller. You feel fine.': ('你包扎了伤口，服了止痛药。感觉好多了。','white'),
     'You bandaged the wounds and took a painkiller, but you were not able to stop the bleeding.': ('你包扎了伤口，服了止痛药，但出血仍未止住。','white'),

@@ -1,6 +1,7 @@
 ; Input and environment replay for fresh one-life filming runs. The tape holds
 ; observed query results. Actor coordinates and outcomes are never restored.
 Global CBIO%, CBIOReplay%, CBIOTick%, CBIOFault%, CBIOCount%, CBIOStarted%
+Global CBIOPrefixTick%, CBIORecording%
 Global CBPocketSeed%
 
 Function CBIOStatus(kind$,where%)
@@ -24,6 +25,16 @@ Function CBIOBegin()
         CBIO=ReadFile("CB-reference.bin")
         If CBIO=0 Then CBIOFail(-1) : Return
         If ReadInt(CBIO)<>$43425432 Then CBIOFail(-1) : Return
+        If FileType("CB-prefix.txt")=1 Then
+            Local prefix%=ReadFile("CB-prefix.txt")
+            If prefix=0 Then CBIOFail(-10) : Return
+            CBIOPrefixTick=Int(ReadLine(prefix))
+            CloseFile prefix
+            If CBIOPrefixTick<1 Or (Not CBBackground) Then CBIOFail(-10) : Return
+            CBIORecording=WriteFile("CB-take.bin")
+            If CBIORecording=0 Then CBIOFail(-10) : Return
+            WriteInt CBIORecording,$43425432
+        EndIf
     Else
         CBIO=WriteFile("CB-take.bin")
         If CBIO=0 Then CBIOFail(-1) : Return
@@ -48,7 +59,9 @@ Function CBTapeInt%(site%,live%)
         If Eof(CBIO) Then CBIOFail(site) : Return live
         If ReadInt(CBIO)<>site Then CBIOFail(site) : Return live
         If Eof(CBIO) Then CBIOFail(site) : Return live
-        Return ReadInt(CBIO)
+        Local recorded%=ReadInt(CBIO)
+        If CBIORecording<>0 Then WriteInt CBIORecording,site : WriteInt CBIORecording,recorded
+        Return recorded
     EndIf
     WriteInt CBIO,site : WriteInt CBIO,live
     Return live
@@ -61,13 +74,22 @@ Function CBTapeFloat#(site%,live#)
         If Eof(CBIO) Then CBIOFail(site) : Return live
         If ReadInt(CBIO)<>site Then CBIOFail(site) : Return live
         If Eof(CBIO) Then CBIOFail(site) : Return live
-        Return ReadFloat(CBIO)
+        Local recorded#=ReadFloat(CBIO)
+        If CBIORecording<>0 Then WriteInt CBIORecording,site : WriteFloat CBIORecording,recorded
+        Return recorded
     EndIf
     WriteInt CBIO,site : WriteFloat CBIO,live
     Return live
 End Function
 
 Function CBIOStep()
+    If CBIORecording<>0 And (Not CBIOFault) Then
+        If CBIOTick=CBIOPrefixTick Then
+            CloseFile CBIO
+            CBIO=CBIORecording : CBIORecording=0 : CBIOReplay=False
+            CBIOStatus("handoff",CBTakeLastTrace)
+        EndIf
+    EndIf
     CBBackgroundStep()
     If CBIO=0 Or CBIOFault Then Return
     If CBInputKeyDown(63) Then CBOneLifeReject("manual save key") : CBIOFail(-7) : Return

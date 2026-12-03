@@ -53,7 +53,8 @@ def instrument(src):
         ('Global ShowFPS = GetOptionInt("graphics", "show FPS")',
          'Global ShowFPS = GetOptionInt("graphics", "show FPS")\n'
          'Global CBLogOnly%=FileType("CB-log-only.txt")=1\n'
-         'Global CBWorldDraws%, CBGammaApplied#, CBMaskVignette%, CBMaskFrames%'),
+         'Global CBWorldDraws%, CBGammaApplied#, CBMaskVignette%, CBMaskFrames%\n'
+         'Global CBGammaUnderground%, CBGammaSurface%'),
         ('\t\tShowEntity(GasMaskOverlay)',
          '\t\tIf CBMaskVignette And (WearingGasMask>0) And (WearingHazmat=0) And (Wearing1499=0) Then\n'
          '\t\t\tHideEntity(GasMaskOverlay)\n\t\tElse\n\t\t\tShowEntity(GasMaskOverlay)\n\t\tEndIf'),
@@ -119,7 +120,12 @@ def instrument(src):
          '\tIf CBMaskVignette Then\n\t\tGammaEffect=LoadEffect_Strict("GFX\\shaders\\CBGamma.fx")\n'
          '\tElse\n\t\tGammaEffect=LoadEffect_Strict("GFX\\shaders\\Gamma.fx")\n\tEndIf'),
         ('Function ProcessGammaEffect(gamma#)',
-         'Function ProcessGammaEffect(gamma#)\n\tCBGammaApplied=gamma\n'
+         'Function ProcessGammaEffect(gamma#)\n'
+         '\tIf FilmLaunchDifficulty=KETER And PlayerRoom<>Null Then\n'
+         '\t\tIf PlayerRoom\\RoomTemplate\\Name="gatea" Then\n'
+         '\t\t\tgamma=1.5 : CBGammaSurface=CBGammaSurface+1\n'
+         '\t\tElseIf gamma=2.0 Then\n\t\t\tCBGammaUnderground=CBGammaUnderground+1\n'
+         '\t\tEndIf\n\tEndIf\n\tCBGammaApplied=gamma\n'
          '\tIf CBMaskVignette Then\n\t\tLocal amount#=0.0\n'
          '\t\tIf (WearingGasMask>0) And (WearingHazmat=0) And (Wearing1499=0) Then amount=0.26 : CBMaskFrames=CBMaskFrames+1\n'
          '\t\tEffectFloat(GammaEffect,"MaskVignette",amount)\n\tEndIf'),
@@ -138,6 +144,45 @@ def instrument(src):
     record_replay(src)
     from patch_background import apply as patch_background
     patch_background(src,HERE)
+    rewrite(src/'Main.bb', [
+        ('PlaySound_Strict LoadTempSound("SFX\\Ending\\GateA\\Ending"+SelectedEnding+".ogg")',
+         'CBEndingVoice=PlaySound_Strict(LoadTempSound("SFX\\Ending\\GateA\\Ending"+SelectedEnding+".ogg"))'),
+        ('Text(x + width / 2 + 40*MenuScale, y + 20*MenuScale, "THE END", True)',
+         'If Not CBLocaleDraw("ending:title",x+width/2+40*MenuScale,y+20*MenuScale) Then '
+         'Text(x + width / 2 + 40*MenuScale, y + 20*MenuScale, "THE END", True)'),
+        ('Text x, y, "Ending: " + Upper(SelectedEnding)',
+         'CBEndingLine("result","Ending: ",Upper(SelectedEnding),x,y)'),
+        ('Text x, y+20*MenuScale, "Time played: " +FormatDuration(PlayTime, SpeedRunMode)',
+         'If SelectedEnding="A1" And CBTimerFinal>=0 Then\n'
+         '\t\t\t\t\t\tIf CBEndingStatMs=0 Then CBEndingStatMs=MilliSecs()\n'
+         '\t\t\t\t\t\tCBEndingLine("time","Time played: ",CBTimerLabel(CBTimerFinal),x,y+20*MenuScale)\n'
+         '\t\t\t\t\tElse\n'
+         '\t\t\t\t\t\tCBEndingLine("time","Time played: ",FormatDuration(PlayTime,SpeedRunMode),x,y+20*MenuScale)\n'
+         '\t\t\t\t\tEndIf'),
+        ('Text x, y+40*MenuScale, GetSeedString()',
+         'CBEndingLine("seed","Map seed: ",RandomSeed,x,y+40*MenuScale)'),
+        ('Text x, y+60*MenuScale, "SCPs encountered: " +scpsEncountered',
+         'CBEndingLine("encountered","SCPs encountered: ",Str(scpsEncountered),x,y+60*MenuScale)'),
+        ('Text x, y+80*MenuScale, "Achievements unlocked: " + achievementsUnlocked+"/"+(MAXACHIEVEMENTS)',
+         'CBEndingLine("unlocked","Achievements unlocked: ",Str(achievementsUnlocked)+"/"+Str(MAXACHIEVEMENTS),x,y+80*MenuScale)'),
+        ('Text x, y+100*MenuScale, "Rooms found: " + roomsfound+"/"+roomamount',
+         'CBEndingLine("rooms","Rooms found: ",Str(roomsfound)+"/"+Str(roomamount),x,y+100*MenuScale)'),
+        ('Text x, y+120*MenuScale, "Documents discovered: " +docsfound+"/"+docamount',
+         'CBEndingLine("documents","Documents discovered: ",Str(docsfound)+"/"+Str(docamount),x,y+120*MenuScale)'),
+        ('Text x, y+140*MenuScale, "Items refined in SCP-914: " +RefinedItems',
+         'CBEndingLine("refined","Items refined in SCP-914: ",Str(RefinedItems),x,y+140*MenuScale)'),
+        ('If DrawButton(x-145*MenuScale,y-200*MenuScale,390*MenuScale,60*MenuScale,"ACHIEVEMENTS", True) Then',
+         'Local cbAchievements$="ACHIEVEMENTS" : If CBLocaleReady Then cbAchievements=""\n'
+         '\t\t\t\t\tIf DrawButton(x-145*MenuScale,y-200*MenuScale,390*MenuScale,60*MenuScale,cbAchievements, True) Then'),
+        ('AchievementsMenu = 1\n\t\t\t\t\tEndIf\n\t\t\t\t\t\n;',
+         'AchievementsMenu = 1\n\t\t\t\t\tEndIf\n'
+         '\t\t\t\t\tIf CBLocaleReady Then CBLocaleDraw("ending:achievements",x+50*MenuScale,y-177*MenuScale)\n\t\t\t\t\t\n;'),
+        ('If DrawButton(x-145*MenuScale,y-100*MenuScale,390*MenuScale,60*MenuScale,"MAIN MENU", True)\n',
+         'Local cbMenu$="MAIN MENU" : If CBLocaleReady Then cbMenu=""\n'
+         '\t\t\t\t\tLocal cbReturn%=DrawButton(x-145*MenuScale,y-100*MenuScale,390*MenuScale,60*MenuScale,cbMenu, True)\n'
+         '\t\t\t\t\tIf CBLocaleReady Then CBLocaleDraw("ending:menu",x+50*MenuScale,y-77*MenuScale)\n'
+         '\t\t\t\t\tIf cbReturn\n'),
+    ])
     rewrite(src/'Main.bb',[('Include "CBBackground.bb"','Include "CBBackground.bb"\nInclude "CBVoice.bb"')])
     loads=src/'StrictLoads.bb'
     body=loads.read_bytes()

@@ -16,7 +16,7 @@ def patch_text(source):
     if old is None:
         raise ValueError("Cannot find RandomSeed declaration")
     source = replace_once(source, old, old + "\n" + MARK +
-                          "\nGlobal FilmLaunchPending%, FilmLaunchToken$\n")
+                          "\nGlobal FilmLaunchPending%, FilmLaunchToken$, FilmLaunchDifficulty%\n")
     old = "Function UpdateMainMenu()"
     source = replace_once(source, old, old + """
     If MainMenuTab = 0 And FileType("CB-newrun.txt") = 1 Then
@@ -24,13 +24,17 @@ def patch_text(source):
         If rq <> 0 Then
             Local filmSeed$ = ReadLine(rq)
             FilmLaunchToken = ReadLine(rq)
+            Local filmDifficulty$ = "safe"
+            If Not Eof(rq) Then filmDifficulty = Lower(ReadLine(rq))
             CloseFile rq
             DeleteFile "CB-newrun.txt"
-            If Len(filmSeed) > 0 And Len(filmSeed) <= 15 And Len(FilmLaunchToken) = 32 Then
+            If Len(filmSeed) > 0 And Len(filmSeed) <= 15 And Len(FilmLaunchToken) = 32 And (filmDifficulty = "safe" Or filmDifficulty = "keter") Then
                 RandomSeed = filmSeed
                 SelectedMap = ""
                 IntroEnabled = False
-                SelectedDifficulty = difficulties(SAFE)
+                FilmLaunchDifficulty = SAFE
+                If filmDifficulty = "keter" Then FilmLaunchDifficulty = KETER
+                SelectedDifficulty = difficulties(FilmLaunchDifficulty)
                 CurrSave = "CB-" + Left(FilmLaunchToken, 10)
                 MainMenuTab = 1
                 FilmLaunchPending = True
