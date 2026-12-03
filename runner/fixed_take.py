@@ -13,6 +13,8 @@ def patch(game):
         ('Include "CBRaceClock.bb"','Include "CBRaceClock.bb"\nInclude "CBFixedTake.bb"'),
         ('SeedRnd MilliSecs()','SeedRnd CBTakeTimeSeed(1)'),
         ('\n\tFPSfactor2 = FPSfactor\n','\n\tIf CBTakeActive And (Not MainMenuOpen) Then FPSfactor = 70.0/60.0\n\tFPSfactor2 = FPSfactor\n'),
+        ('Local WaitingTime% = (1000.0 / Framelimit) - (MilliSecs() - LoopDelay)\n\t\tDelay WaitingTime%',
+         'CBPaceFrame(Framelimit)'),
         ('\n\t\tCBRaceFrame()\n','\n\t\tCBRaceFrame()\n\t\tIf CBTakeActive And FPSfactor>0 And Playable Then CBTakeTick=CBTakeTick+1\n'),
         ('\n\t\tCBSnapshot()\n','\n\t\tCBSnapshot()\n\t\tIf CBTakeActive And FPSfactor>0 And Playable Then CBTakeSample()\n'),
         ('Function InitNewGame()\n\tCBRaceArm()', 'Function InitNewGame()\n\tCBRaceArm()\n\tCBTakeBegin()')])

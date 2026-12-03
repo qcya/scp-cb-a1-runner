@@ -6,12 +6,29 @@ from verify_run import result
 from navigation import Graph,rows
 
 class EvidenceTests(unittest.TestCase):
+    def test_display_clock_excludes_inventory_time(self):
+        from runner_core import confirmed_display_time
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            clock = path/'CB-speedrun-clock.tsv'
+            body = ("event\ttoken\twinmm_ms\tactive_ms\n"
+                    "start\ttake\t1000\t0\n"
+                    "pause\ttake\t1500\t500\n"
+                    "resume\ttake\t1900\t500\n"
+                    "finish\ttake\t2600\t1200\n")
+            clock.write_text(body,'ascii')
+            self.assertEqual(confirmed_display_time(path,'take',1600),
+                             {'display_ms':1200,'inventory_pause_ms':400})
+            clock.write_text(body.replace('1900\t500','1900\t600'),'ascii')
+            with self.assertRaises(ValueError):
+                confirmed_display_time(path,'take',1600)
+
     def test_native_steam_guard_exit_in_fixed_one_life_mode(self):
         from runner_core import confirmed_opening, confirmed_settings
         folder=Path(__file__).parent/'observed/steam-opening'
         token='00000000000000000000000000000001'
         seed='QC000101010111H'
-        confirmed_settings(folder,seed,token)
+        confirmed_settings(folder,seed,token,perfect_rng=True)
         # This actual opening ended in a later death at the test room.
         race=(folder/'CB-race.tsv').read_text('ascii').splitlines()
         self.assertEqual(race[-1].split('\t')[::3], ['invalid','death'])

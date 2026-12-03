@@ -106,6 +106,9 @@ class NaturallyMissing008Tests(unittest.TestCase):
     def setUp(self):
         from steam_run import early_seed_route
         self.plan = json.loads(early_seed_route('PC011100000110T').read_text('utf8'))
+        # These fixtures exercise the original plan before loading the extra
+        # rooms needed to obtain a stock level-five card.
+        self.plan.pop('access_card')
         # Convert the candidate to a synthetic room-link fixture. These records
         # exercise the native-input contract and are not evidence of a Steam run.
         self.seed = self.plan['seed']
@@ -142,6 +145,36 @@ class NaturallyMissing008Tests(unittest.TestCase):
         self.assertEqual([s['goal'] for s in p['stages'][-4:]],
                          ['remote_off','speak_079','remote_on','gate_a'])
         self.assertNotIn('contain_008',[s['goal'] for s in p['stages']])
+
+    def test_914_five_card_route_does_not_require_crossing_a_level_five_reader_early(self):
+        self.plan['access_card'] = 'key5'
+        self.plan['card_source'] = '914'
+        stages = plan_early_106(self.graph,self.plan,self.state)['stages']
+        self.assertEqual([s['goal'] for s in stages[2:]],
+                         ['refine_level5_mask','early_106','remote_off','speak_079','remote_on','gate_a'])
+        self.assertEqual(stages[4]['path'][0],stages[3]['exit'])
+
+    def test_five_card_route_adds_real_storage_after_the_native_tunnel(self):
+        from navigation import Way
+        tunnel = self.graph.room(plan_early_106(self.graph,self.plan,self.state)['stages'][3]['exit'])
+        control = self.graph.room(self.plan['stages'][-4])
+        handles = {way.room: i for i,way in self.graph.ways.items()}
+        self.graph.rooms.update({777:('room049',(72,0,48)), 778:('room2sroom',(80,0,48))})
+        self.graph.ways.update({
+            877:Way(777,0,(72,0,48),[handles[tunnel],878]),
+            878:Way(778,0,(80,0,48),[877,handles[control]]),
+        })
+        self.graph.ways[handles[tunnel]].neighbors.append(877)
+        self.graph.ways[handles[control]].neighbors.append(878)
+        self.plan['access_card'] = 'key5'
+        self.plan.pop('card_source',None)
+        stages = plan_early_106(self.graph,self.plan,self.state)['stages']
+        self.assertEqual([s['goal'] for s in stages[2:7]],
+                         ['refine_key2_mask','early_106','pickup_key4','pickup_key5','remote_off'])
+        self.assertEqual(stages[4]['path'][0],stages[3]['exit'])
+        self.assertEqual(self.graph.room(stages[4]),777)
+        self.assertEqual(self.graph.room(stages[5]),778)
+        self.assertEqual([s['goal'] for s in stages[-3:]],['speak_079','remote_on','gate_a'])
 
     def test_native_008_room_and_event_each_veto_candidate(self):
         self.graph.rooms[777] = ('008',(8,0,64))

@@ -1,3 +1,4 @@
+import time
 """Regression checks for observation, path choice and interrupted attempts."""
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ import ctypes as ct
 from ctypes import wintypes
 from win_input import WinInput
 from controller import Pilot, RefinementMiss
-from navigation import Graph, State, rows
+from navigation import Door, Graph, State, rows
 from patch_telemetry import patch
 
 
@@ -312,7 +313,7 @@ class Checks(unittest.TestCase):
         pilot.io.click.assert_called_once_with()
         pilot.io.click_target.assert_not_called()
 
-    def test_film_the_reachable_item_then_pick_it_up_off_center(self):
+    def test_click_the_native_reachable_item_without_waiting_to_center_it(self):
         pilot = Pilot(Mock(frame_timeout=0,frame_reader=None), None, None, None)
         pilot.aim = Mock(return_value=(14,8))
         mask, card = (24.4,.5,129.1),(24.8,.6,129.0)
@@ -320,38 +321,18 @@ class Checks(unittest.TestCase):
                             closest_item=42,npcs=[])
         for _ in range(2):
             pilot.pickup(s,'gasmask',1,mask,also_needed=('key1',))
-        pilot.aim.assert_called_once_with(s,card)
-        pilot.io.click_target.assert_called_once_with('item',None)
+        pilot.aim.assert_not_called()
+        pilot.io.click.assert_called_once_with()
 
-    def test_914_second_omni_blocking_the_supermask(self):
-        # Native sample 5733. One Omni is in slot 2 and a second is closer
-        # than the mask at the output booth, even while looking at the mask.
-        data=[
-            ['sample','5733','QC000101010111H','1'],
-            ['player','14.03348','.302','130.96857','116.22731','50.94051','1','914','14.034832','.8860178','130.96582'],
-            ['closest','931614728','0','0'],['inv','0','paper'],['inv','1','paper'],['inv','2','key6'],
-            ['item','931609608','supergasmask','13.422899','.042249996','130.66557','1'],
-            ['item','931614728','key6','13.667535','.042249996','130.94551','1'],
-            ['target','input','13.5','.5','125.21875','0','0','0','1'],
-            ['target','output','13.5','.5','130.84375','0','0','1','2'],
-            ['end','5733']]
-        pilot=Pilot(Mock(frame_timeout=0,frame_reader=None),None,None,None)
-        pilot.aim=Mock()
-        pilot.phase='collect'
-        s=State(data)
-        pilot.pickup(s,'supergasmask',1,s.targets['output'][0],('key6','supergasmask'))
-        pilot.io.click_target.assert_not_called()
-        for _ in range(2):pilot.refine(s,omni=True)
-        pilot.io.click_target.assert_called_once_with('item',None)
-        # The next native sample now points at the mask. A duplicate card
-        # occupies another slot even though both cards share a template name.
-        data[2]=['closest','931609608','0','0']
-        data[:]=[row for row in data if row[:2]!=['item','931614728']]
-        data.insert(-1,['inv','3','key6'])
-        s=State(data);self.assertEqual(s.inv_count,4)
-        pilot.last_click=0
-        for _ in range(2):pilot.refine(s,omni=True)
-        self.assertEqual(pilot.io.click_target.call_count,2)
+    def test_914_picks_up_the_spare_card_blocking_the_refined_medkit(self):
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        anchor = (37.15625,.5,117.5)
+        kit = (37.192772,.042249996,117.65819)
+        spare = (37.000694,.042249996,117.47261)
+        state = SimpleNamespace(room='914',inv={'key4':2,'supergasmask':3},inv_count=3,
+                                closest_item=1,items={1:('key3',spare),2:('finefirstaid',kit)})
+        self.assertFalse(pilot.pickup(state,'finefirstaid',1,anchor,collecting_output=True))
+        pilot.io.click.assert_called_once_with()
 
     def test_914_preserves_last_slot_and_ignores_targets_outside_its_booth(self):
         pilot=Pilot(Mock(frame_timeout=0,frame_reader=None),None,None,None)
@@ -374,7 +355,7 @@ class Checks(unittest.TestCase):
                             npcs=[(1,(37.5,.3,126),0,0,True)])
         pilot.pickup(s,'key2',1,p)
         pilot.aim.assert_not_called()
-        pilot.io.click_target.assert_called_once_with('item',None)
+        pilot.io.click.assert_called_once_with()
 
     def test_transit_door_tracks_the_statue_with_an_omni_and_an_occluded_camera(self):
         # Native samples 16158 and 16439 at the x60 doorway.
@@ -448,7 +429,7 @@ class Checks(unittest.TestCase):
         graph=SimpleNamespace(rooms={9:('pocketdimension',(136,0,136)),8:('tunnel',(72,0,88))})
         pilot=Pilot(Mock(frame_timeout=0),None,graph,None)
         pilot.walk=Mock()
-        pocket=SimpleNamespace(room_id=9,room='pocketdimension',pos=(136,.8,136))
+        pocket=SimpleNamespace(room_id=9,room='pocketdimension',pos=(136,.8,136),events={})
         pilot.route.extend([3,4])
         pilot.blocked[3]=200
         pilot.route_key=(3,88)
@@ -462,6 +443,21 @@ class Checks(unittest.TestCase):
         tunnel=SimpleNamespace(room_id=8,room='tunnel',pos=(72,.4,88))
         self.assertFalse(pilot.walk_pocket_exit(tunnel))
         pilot.walk.assert_called_once()
+
+    def test_tower_in_the_pocket_stops_over_the_bridge_before_advancing(self):
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.aim = Mock(return_value=(0,0))
+        origin = (136,0,136)
+        s = SimpleNamespace(pos=(136,.302,200.12))
+        pilot.walk_pocket_tower(s,origin)
+        self.assertEqual(pilot.aim.call_args.args[1][2],199)
+        s.pos=(136,-3.75,199)
+        pilot.walk_pocket_tower(s,origin)
+        pilot.io.set_keys.assert_called_with([])
+        self.assertNotIn('pocket_tower_step',pilot.remember)
+        s.pos=(136,-4.75,199)
+        pilot.walk_pocket_tower(s,origin)
+        self.assertEqual(pilot.remember['pocket_tower_step'],1)
 
     def test_unplanned_pocket_visit_replaces_its_stale_room_leg_once(self):
         graph = Mock()
@@ -520,6 +516,20 @@ class Checks(unittest.TestCase):
         self.assertFalse(sprint)
         self.assertIn('while watching SCP-173',pilot.detail)
 
+    def test_keycard_alcove_uses_the_jamb_lane_on_the_way_back(self):
+        io = Mock(frame_timeout=0)
+        pilot = Pilot(io,None,SimpleNamespace(rooms={4:('room2testroom2',(48,0,128))}),None)
+        pilot.walk = Mock()
+        inner = SimpleNamespace(pos=(46.5,0,126),card=0,room=4,open=True,swing=180)
+        reader = SimpleNamespace(pos=(45.5,0,127.0625),card=1,room=4,open=True,swing=180)
+        state = SimpleNamespace(room='room2testroom2',room_id=4,pos=(46.72175,.302,126.29491),
+                                roomdoors={0:7},doors={7:reader,8:inner},
+                                buttons={8:{11:(46.6,.7,126.6),12:(46.4,.7,125.4)}},
+                                npcs=[(1,(51.628,.341,126.691),0,False,True)])
+        self.assertTrue(pilot.leave_key2_room(state))
+        self.assertEqual(pilot.remember['crossing_doorway'],(8,0,-1))
+        self.assertEqual(pilot.walk.call_args.args[1],[46.72175,.302,126])
+
     def test_008_inner_airlock_does_not_toggle_alignment_with_turning_inertia(self):
         pilot=Pilot(Mock(frame_timeout=0),None,None,None)
         pilot.walk=Mock()
@@ -562,10 +572,7 @@ class Checks(unittest.TestCase):
                     pilot.button(s,7)
                     pilot.button(s,7)
                 io.click.assert_called_once_with()
-                if slow:
-                    io.frames.assert_called_once_with(2)
-                else:
-                    io.frames.assert_not_called()
+                io.frames.assert_not_called()
                 self.assertEqual(pilot.last_click,1605.972)
 
     def test_ordinary_door_approach_uses_the_center_of_the_players_side(self):
@@ -584,6 +591,28 @@ class Checks(unittest.TestCase):
         self.assertAlmostEqual(standing_position[2], 125.742)
         self.assertEqual(pilot.walk.call_args.kwargs['look_at'],door.pos)
 
+    def test_tesla_turns_the_camera_back_without_recrossing_until_native_repel(self):
+        io = Mock(frame_timeout=0)
+        graph = SimpleNamespace(rooms={1:('tunnel',(72,0,56)),2:('room3pit',(64,0,56)),
+                                       3:('room2tesla_hcz',(64,0,64)),4:('room2pipes2',(64,0,72))})
+        pilot = Pilot(io,None,graph,None)
+        pilot.remember['tesla_detour'] = (1,2,3,4)
+        pilot.aim = Mock()
+        pilot.cross_tesla = Mock(side_effect=[False,False,True])
+        s = SimpleNamespace(room_id=3,pos=(64,.302,65.42),eye=(64,.9,65.42),
+                            scp106=(-700,False,False),npcs=())
+        self.assertTrue(pilot.repel_106_after_pocket(s,{}))
+        pilot.aim.assert_called_with(s,(64,.9,64),tracking=True)
+        io.set_keys.assert_called_with([])
+        s.npcs = [(2,(64,.302,61.01),-750,False,True)]
+        self.assertTrue(pilot.repel_106_after_pocket(s,{}))
+        self.assertAlmostEqual(pilot.aim.call_args.args[1][2],61.01)
+        self.assertNotIn('tesla_detour_returning',pilot.remember)
+        s.scp106=(42000,False,True)
+        self.assertTrue(pilot.repel_106_after_pocket(s,{}))
+        pilot.cross_tesla.assert_called_with(s,2)
+        self.assertTrue(pilot.remember['tesla_detour_returning'])
+
     def test_open_corridor_movement_can_blend_a_diagonal_turn(self):
         io = Mock(frame_timeout=0)
         pilot = Pilot(io, None, None, None)
@@ -599,21 +628,44 @@ class Checks(unittest.TestCase):
         exit_reader = Way(5,37,(-4,.3,1.5),[11])
         graph = SimpleNamespace(ways={11:bend,12:exit_reader},rooms={4:('room4info',(0,0,1.5))})
         pilot = Pilot(Mock(frame_timeout=0),None,graph,None)
-        pilot.walk = Mock()
+        pilot.aim = Mock()
         pilot.route.extend((11,12))
-        state = SimpleNamespace(room='room4info',room_id=4,pos=(0,.3,0),visible={11},npcs=())
+        state = SimpleNamespace(room='room4info',room_id=4,pos=(0,.3,0),eye=(0,.9,0),
+                                yaw=0,visible={11},npcs=(),crouch=False,stamina=100)
         self.assertIs(pilot.walk_hallway_turn(state,bend),False)
-        _,steering = pilot.walk.call_args.args
-        self.assertLess(steering[0],-.10)
-        self.assertLess(steering[2],bend.pos[2]-.50)
-        samples = pilot.remember['hallway_turn'][1]
-        self.assertGreater(min(((x**2+(z-bend.pos[2])**2)**.5 for x,y,z in samples)),.45)
-        self.assertAlmostEqual(samples[-1][2],bend.pos[2])
-        state.pos = samples[-1]
+        curve = pilot.remember['hallway_turn'][1]
+        self.assertEqual(curve.point(0),state.pos)
+        self.assertEqual(curve.point(1),(-1.5,.3,1.5))
+        self.assertEqual(curve.tangent(0)[0],0)
+        self.assertEqual(curve.tangent(1)[1],0)
+        x, _, z = curve.point(.5)
+        self.assertLess(x,-.4)
+        self.assertLess(z,bend.pos[2]-.4)
+        for progress in (.25,.5,.75):
+            state.pos = curve.point(progress)
+            self.assertIs(pilot.walk_hallway_turn(state,bend),False)
+            pilot.io.set_keys.assert_called_with(['forward','sprint'])
+            self.assertTrue(pilot.aim.call_args.kwargs['tracking'])
+        state.pos = curve.point(1)
         self.assertIs(pilot.walk_hallway_turn(state,bend),True)
         state.pos = (0,.3,0)
         graph.ways[12] = Way(4,0,exit_reader.pos,[11])
         self.assertIsNone(pilot.walk_hallway_turn(state,bend))
+
+    def test_normal_door_closes_as_soon_as_the_far_hand_is_in_range(self):
+        io = Mock(frame_timeout=0)
+        pilot = Pilot(io,None,None,None)
+        pilot.walk = Mock()
+        pilot.last_click = time.monotonic()
+        pilot.remember.update(crossing_doorway=(7,2,1),door_exit_turn=(7,-.28))
+        door = SimpleNamespace(pos=(0,0,0),open=True,swing=180,card=0)
+        s = SimpleNamespace(pos=(0,.3,.34),room='room4info',doors={7:door},
+                            closest_door=7,blink=350,npcs=(),mask=2)
+        self.assertTrue(pilot.cross_open_door(s))
+        io.click.assert_called_once_with()
+        self.assertTrue(pilot.walk.call_args.args[2])
+        self.assertTrue(pilot.cross_open_door(s))
+        io.click.assert_called_once_with()
 
     def test_pursuit_door_steps_sideways_then_back_before_closing(self):
         door = SimpleNamespace(pos=(0,0,0),open=True)
@@ -676,12 +728,20 @@ class Checks(unittest.TestCase):
         state.pos = (37.487408, 1.802, 136.33797)
         self.assertTrue(pilot.wait_for_start_scene(state))
         self.assertTrue(pilot.remember['waiting_for_guard'])
-        self.assertEqual(pilot.walk.call_count, 2)
+        self.assertEqual(pilot.walk.call_count, 3)
+        rail = pilot.walk.call_args.args[1]
+        self.assertAlmostEqual(rail[0],36.75)
+        self.assertAlmostEqual(rail[2],139.91)
+        state.pos = (34.75,.302,140.03)
+        pilot.aim = Mock()
+        self.assertTrue(pilot.wait_for_start_scene(state))
+        pilot.aim.assert_called_once_with(state,(32.23,.45,139.0),tracking=True)
 
     def test_wait_on_173_landing_until_real_exit_closes(self):
         io = Mock(frame_timeout=0)
         g = SimpleNamespace(rooms={3: ('start', (72, 0, 136))})
         p = Pilot(io, None, g, None)
+        p.walk, p.aim = Mock(), Mock()
         d = SimpleNamespace(open=True, swing=180)
         s = SimpleNamespace(pos=(82.5, 1.8, 138), doors={5:d}, roomdoors={5:5}, room_id=3)
         self.assertFalse(p.wait_for_start_scene(s))
@@ -753,8 +813,45 @@ class Checks(unittest.TestCase):
         self.assertEqual(g.path(fixture(True),(2,0,0),4,{2}),[])
         self.assertEqual(fixture(False).npcs[0][-1],True)
 
+    def test_914_medkit_approaches_from_the_open_side_of_the_cabinet(self):
+        graph = SimpleNamespace(rooms={3:('914',(40,0,120))})
+        pilot = Pilot(Mock(frame_timeout=0),None,graph,None)
+        pilot.walk,pilot.pickup = Mock(),Mock(return_value=False)
+        kit = (36.25,.292,120.15625)
+        state = SimpleNamespace(room_id=3,pos=(37.0317,.302,118.1522),eye=(37.03,.9,118.15),
+                                items={56:('firstaid',kit)},closest_item=0,item_los=set(),
+                                targets={'output':((37.15,0,117.52),)})
+        self.assertFalse(pilot.collect_914_first_aid(state))
+        _,aisle,fast = pilot.walk.call_args.args
+        self.assertAlmostEqual(aisle[0],37.31)
+        self.assertAlmostEqual(aisle[2],118.43625)
+        self.assertFalse(fast)
+        state.pos=tuple(aisle)
+        self.assertFalse(pilot.collect_914_first_aid(state))
+        _,approach,_ = pilot.walk.call_args.args
+        self.assertAlmostEqual(approach[0],36.69)
+        self.assertAlmostEqual(approach[2],119.53625)
+        state.eye = (36.68,.925,119.54)
+        state.closest_item = 56
+        self.assertFalse(pilot.collect_914_first_aid(state))
+        pilot.pickup.assert_called_once_with(state,'firstaid',3,kit)
+
+    def test_medkit_is_saved_until_bleeding_and_used_away_from_106(self):
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.equip = Mock()
+        s = SimpleNamespace(pos=(0,.3,0),inv=['firstaid'],selected='',inv_open=False,
+                            injuries=.58,bloodloss=0,npcs=())
+        self.assertFalse(pilot.use_first_aid(s))
+        s.injuries = 1.07
+        s.npcs = ((2,(2,.3,0),-10,False,True),)
+        self.assertFalse(pilot.use_first_aid(s))
+        s.npcs = ()
+        self.assertTrue(pilot.use_first_aid(s))
+        pilot.equip.assert_called_once_with(s,'firstaid')
+
     def test_refinement_miss_requires_two_confirmed_draws(self):
-        p=Pilot(None,None,None,None)
+        write = Mock()
+        p=Pilot(Mock(frame_timeout=0),None,None,write)
         p.phase='collect'
         p.pickup=lambda *a: False
         state=SimpleNamespace(targets={'input':((0,0,0),),'output':((10,0,0),)},inv={},items={
@@ -764,8 +861,12 @@ class Checks(unittest.TestCase):
             p.refine(state,omni=True)
         del state.items[2]
         self.assertFalse(p.refine(state,omni=True))
-        state.items[2]=('key6',(10,0,0))
+        state.items[1] = state.items[2] = ('key6',(10,0,0))
+        with self.assertRaises(RefinementMiss):
+            p.refine(state,omni=True)
+        state.items[1]=('mastercard',(10,0,0))
         self.assertFalse(p.refine(state,omni=True))
+        write.assert_called_once_with('914_single_omni',outputs=['key6','mastercard','supergasmask'],tick=None)
         state.inv={'key6':1,'supergasmask':2}
         state.mask=2
         self.assertTrue(p.refine(state,omni=True))
@@ -843,6 +944,36 @@ class Checks(unittest.TestCase):
             self.assertFalse(pilot.equip(state, 'key2', drop=True))
         io.mouse_down.assert_called_once()
         io.mouse_up.assert_called_once()
+
+    def test_049_lift_does_not_send_a_player_at_the_threshold_to_the_outer_button(self):
+        pilot = Pilot(Mock(frame_timeout=0),None,None,None)
+        pilot.walk,pilot.button = Mock(),Mock()
+        door = SimpleNamespace(pos=(37.375,0,70.40625),open=True,elevator=1)
+        state = SimpleNamespace(pos=(37.599,.302,70.53),room='room049',roomdoors={2:9},
+                                doors={9:door},targets={'lift2':((37.375,.9375,71.6367),0,0,True)},
+                                closest_door=0,closest_button=0,
+                                buttons={9:{12:(38.09765,.7,70.2539),13:(36.65234,.7,70.55859)}})
+        pilot.lift(state,2)
+        self.assertEqual(pilot.walk.call_args.args[1],[37.375,.302,70.95625])
+        pilot.button.assert_not_called()
+        state.pos=(37.04,.302,70.95625)
+        state.closest_door,state.closest_button=9,13
+        pilot.lift(state,2)
+        pilot.button.assert_called_once_with(state,9,force=True)
+
+    def test_049_return_lift_blinks_once_before_the_upper_door_can_open(self):
+        io = Mock(frame_timeout=0)
+        pilot = Pilot(io,None,None,None)
+        car = SimpleNamespace(open=False,elevator=2)
+        s = SimpleNamespace(room='room049',roomdoors={1:7},doors={7:car},
+                            targets={'lift1':((52.54,-12.81,79.125),)},inv={'key4':5},
+                            blink=203,events={'room049':(16870,309,1)})
+        pilot.lift(s,1)
+        io.tap.assert_not_called()
+        s.events['room049']=(16870,355,1)
+        pilot.lift(s,1)
+        pilot.lift(s,1)
+        io.tap.assert_called_once_with('blink')
 
     def test_closed_lift_on_other_floor_uses_navigation(self):
         io = Mock(frame_timeout=0)
@@ -1219,12 +1350,59 @@ class Checks(unittest.TestCase):
                 pilot.manipulate(state, 'lid', 'y', 1)
             io.look.assert_called_once_with(0, movement, .20)
 
+    def test_914_collects_first_aid_and_stages_while_running(self):
+        write = Mock()
+        pilot = Pilot(Mock(frame_timeout=0),None,None,write)
+        pilot.phase = 'running'
+        pilot.collect_914_first_aid = Mock(return_value=False)
+        pilot.wait_at_914_output = Mock()
+        pilot.pickup = Mock()
+        target = ((0,0,0),0,0,True,1)
+        state = SimpleNamespace(room_id=1, pos=(1,.3,1), inv={}, items={}, tick=25, closest_item=0,
+                                doors={},roomdoors={},
+                                events={'914': (600,)}, targets={'input': target,'output': target})
+        self.assertFalse(pilot.refine(state))
+        pilot.collect_914_first_aid.assert_called_once_with(state)
+        pilot.wait_at_914_output.assert_not_called()
+        state.inv['firstaid'] = 1
+        self.assertFalse(pilot.refine(state))
+        pilot.wait_at_914_output.assert_called_once_with(state)
+        write.assert_any_call('914_first_aid',tick=25,native_timer=600)
+        state.events['914'] = (0,)
+        self.assertFalse(pilot.refine(state))
+        pilot.pickup.assert_called_once_with(state,'key3',1,(0,0,0),('key3','supergasmask'),True)
+
+    def test_914_submits_one_fast_smoothed_camera_turn(self):
+        io, write = Mock(frame_timeout=0), Mock()
+        pilot = Pilot(io,None,None,write)
+        control = ((0,1,1),0,0,True,1)
+        state = SimpleNamespace(eye=(0,1,0),yaw=180,sens=0.,tick=10,playable=1,menu=0,
+                                inv_open=0,ending='',kill=0,targets={'dial':control})
+        self.assertFalse(pilot.face_914_controls(state))
+        io.look.assert_called_once_with(1000,0,duration=.16)
+        state.yaw, state.tick = 5, 38
+        self.assertTrue(pilot.face_914_controls(state))
+        write.assert_called_once_with('914_turn',frames=28,degrees=180.,remaining=5)
+
+    def test_049_uses_the_south_aisle_when_zombies_block_north(self):
+        write = Mock()
+        pilot = Pilot(Mock(frame_timeout=0),None,None,write)
+        pilot.walk = Mock()
+        north = Door((41,-13.57,72.4),True,180,False,0,0,1,False)
+        south = Door((41,-13.57,64.9),True,180,False,0,0,1,False)
+        state = SimpleNamespace(room='room049',pos=(42.8,-13.57,68.7),
+            roomdoors={4:1,5:2},doors={1:north,2:south},targets={'powerfeed': ((43,-13,68.6),)},
+            npcs=[(11,(41.1,-13.6,72.7),2,0,True),(11,(41.4,-13.6,72.1),3,0,True)])
+        self.assertTrue(pilot.cross_049_power_aisle(state))
+        write.assert_called_once_with('049_power_aisle',slot=5,occupied=[4],xyz=state.pos)
+        pilot.walk.assert_called_once_with(state,[42.19,-13.57,64.9],True)
+
     def test_049_uses_other_car_after_real_ambush(self):
         pilot = Pilot(Mock(frame_timeout=0),None,None,None)
         pilot.lift = Mock()
         pilot.remember['descent_lift'] = 2
         pos = (10,-13,10)
-        state = SimpleNamespace(pos=(10,-13,13), inv={'key4':3}, npcs=[],
+        state = SimpleNamespace(pos=(10,-13,13), inv={'key4':3}, npcs=[], doors={}, roomdoors={},
             targets={'lift1':((30,-13,30),), 'lift3':(pos,),
                      'powerfeed':(None,-80), 'generator':(None,80)})
         self.assertFalse(pilot.basement(state, 1, (0,0,0)))

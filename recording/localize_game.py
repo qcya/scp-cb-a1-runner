@@ -37,7 +37,27 @@ MESSAGES = {
     'The elevator appears to be broken.': ('这部电梯似乎坏了。', 'white'),
     'Stop spamming the button.': ('别一直按按钮。', 'white'),
     'Pressing it harder does not make the elevator come faster.': ('再用力按，电梯也不会来得更快。', 'white'),
+    'You managed to stop the bleeding.': ('你成功止住了血。', 'white'),
+    'You took a painkiller, easing the pain slightly.': ('你服下了止痛药，疼痛减轻了一些。', 'white'),
+    'You are feeling faint from the amount of blood you have lost.': ('你失血过多，感到一阵眩晕。', 'white'),
+    'You do not need to use a first aid kit right now.': ('你现在不需要使用急救包。', 'white'),
 }
+MESSAGES.update({
+    'ui:loading-title': ('设施载入中','white'),
+    'ui:loading': ('加载','white'),
+    'ui:continue': ('按任意键继续','white'),
+    'Press Left Shift to run.': ('按左侧上档键疾跑。','white'),
+    'Hold Left Shift to run.': ('按住左侧上档键疾跑。','white'),
+    'Press Tab to open the inventory.': ('按制表键打开物品栏。','white'),
+    'You bandaged the wounds and took a painkiller. You feel fine.': ('你包扎了伤口，服了止痛药。感觉好多了。','white'),
+    'You bandaged the wounds and took a painkiller, but you were not able to stop the bleeding.': ('你包扎了伤口，服了止痛药，但出血仍未止住。','white'),
+    'You bandaged the wounds and took a painkiller, but you still feel sore.': ('你包扎了伤口，服了止痛药，伤口还在疼。','white'),
+    'You took a painkiller, but it still hurts to walk.': ('你服了止痛药，走路时仍觉得疼。','white'),
+    'The wounds were way too severe to staunch the bleeding completely.': ('伤口太严重，无法完全止血。','white'),
+    'You bandaged the wounds but were unable to staunch the bleeding completely.': ('你包扎了伤口，但无法完全止血。','white'),
+    **{f'A keycard with security clearance {level} or higher is required to operate this door.':
+       (f'这扇门需要{level}级或更高等级的门卡。','white') for level in range(1,6)},
+})
 ITEM = re.compile(r'CreateItemTemplate\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)"',re.IGNORECASE)
 
 
@@ -48,7 +68,7 @@ def draw_label(text, color, font, output):
     image.save(output)
 
 
-def install(game, pack, font_path):
+def install(game, pack, font_path, *, ui_only=False):
     if not (game/'SCP-A1.exe').is_file() or game==pack:
         raise ValueError('Use the private staged SCP-A1 game directory')
     items = {f'item:{kind}':(name,'white') for name, _, kind in
@@ -56,6 +76,7 @@ def install(game, pack, font_path):
     if not {'item:key1','item:key2','item:key6','item:gasmask'}<=items.keys():
         raise ValueError('The Simplified Chinese pack is missing its item table')
     items['item:supergasmask'] = ('强化防毒面具','white')
+    items['item:finefirstaid'] = ('小急救包','white')
     font = ImageFont.truetype(str(font_path),30)
     output = game/'GFX'/'CB-locale'
     output.mkdir(exist_ok=True)
@@ -68,9 +89,10 @@ def install(game, pack, font_path):
         index.extend((key,filename))
     (game/'Data'/'CB-locale.txt').write_text('\n'.join(index)+'\n',encoding='ascii')
     images = 0
-    for folder in ('map','items','menu','screens'):
-        for source in (pack/'GFX'/folder).iterdir():
-            target = game/'GFX'/folder/source.name
+    for folder in (() if ui_only else ('map','items','menu','screens')):
+        localized = pack/'GFX'/folder
+        for source in localized.rglob('*'):
+            target = game/'GFX'/folder/source.relative_to(localized)
             if source.suffix.lower() not in ('.jpg','.png','.bmp') or not target.is_file():
                 continue
             if source.read_bytes()!=target.read_bytes():
@@ -90,6 +112,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for flag in ('game','pack','font'):
         parser.add_argument('--'+flag,required=True,type=lambda value:Path(value).resolve())
+    parser.add_argument('--ui-only', action='store_true', help='Update text and dialogue without modifying textures')
     args=parser.parse_args()
-    images,labels,voices=install(args.game,args.pack,args.font)
+    images,labels,voices=install(args.game,args.pack,args.font,ui_only=args.ui_only)
     print(f'Installed {images} new textures, {labels} Chinese labels and {voices} dialogue entries')

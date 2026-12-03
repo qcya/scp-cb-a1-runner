@@ -1,5 +1,6 @@
 """Fresh one-life recording and independent replay of the same logical input tape."""
 import argparse
+import configparser
 import csv
 import math
 import hashlib
@@ -13,7 +14,7 @@ from dialogue_integrity import verify_audio
 from start_seed import prepare,wait_for_start
 from verify_run import result
 
-EVIDENCE=('CB-newrun-status.tsv','CB-race.tsv','CB-clock.tsv','CB-map.tsv','CB-telemetry.tsv','CB-173-take.tsv','CB-tape-status.tsv','CB-intro173.tsv','CB-gate-audio.tsv','CB-scene.tsv','CB-voice.tsv','CB-frame-clock.tsv')
+EVIDENCE=('CB-newrun-status.tsv','CB-race.tsv','CB-clock.tsv','CB-map.tsv','CB-telemetry.tsv','CB-173-take.tsv','CB-tape-status.tsv','CB-intro173.tsv','CB-gate-audio.tsv','CB-scene.tsv','CB-voice.tsv','CB-frame-clock.tsv','CB-speedrun-clock.tsv','CB-locale-unmapped.tsv')
 
 
 def startup_timeout(slow):
@@ -50,10 +51,41 @@ def tape_status(game):
 
 
 
-def confirmed_settings(game, seed, token):
+def confirmed_settings(game, seed, token, *, perfect_rng):
     entry = (game / 'CB-scene.tsv').read_text('ascii').strip().split('\t')
-    if entry != [token, seed, '173', '1', '0']:
+    if type(perfect_rng) is not bool or entry != [token, seed, '173', str(int(perfect_rng)), '0']:
         raise ValueError('游戏实际使用的地图、拍摄种子、Perfect RNG 或开场设置不符')
+
+
+def confirmed_display_time(game, token, wall_ms):
+    path = game/'CB-speedrun-clock.tsv'
+    if not path.is_file():
+        return None
+    with path.open(encoding='ascii', newline='') as source:
+        ticks = list(csv.DictReader(source, delimiter='\t'))
+    if len(ticks)<2 or ticks[0]['event']!='start' or ticks[-1]['event']!='finish':
+        raise ValueError('The on-screen timer did not span the run')
+    start = int(ticks[0]['winmm_ms'])
+    paused, pause_start, prior = 0, None, -1
+    for i, row in enumerate(ticks):
+        age = (int(row['winmm_ms'])-start)&0xffffffff
+        if row['token']!=token or age<prior:
+            raise ValueError('The on-screen timer clock is inconsistent')
+        prior = age
+        kind = row['event']
+        if kind=='pause' and pause_start is None:
+            pause_start = age
+        elif kind=='resume' and pause_start is not None:
+            paused += age-pause_start
+            pause_start = None
+        elif not (i==0 and kind=='start' or i==len(ticks)-1 and kind=='finish'):
+            raise ValueError('Inventory timer transitions are out of order')
+        expected = (age if pause_start is None else pause_start)-paused
+        if int(row['active_ms'])!=expected:
+            raise ValueError('The displayed timer moved while the inventory was open')
+    if pause_start is not None or prior!=wall_ms:
+        raise ValueError('On-screen timer and native A1 wall clock finished at different times')
+    return {'display_ms':wall_ms-paused, 'inventory_pause_ms':paused}
 
 
 def confirmed_opening(game, seed, token):
@@ -85,6 +117,7 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=Fa
     from live_plan import plan_for_map, plan_early_106
     attempt.mkdir(parents=True);clean(game)
     token=prepare(game,seed)
+    log_only = (game/'CB-log-only.txt').is_file()
     proc=launch_game(game,background)
     try:
         ack=wait_for_start(game,token,seed,timeout,process=proc)
@@ -100,7 +133,7 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=Fa
                     break
             if proc.poll() is not None or time.monotonic()>=deadline:raise RuntimeError('实机未给出本次规划所需的完整地图和观测')
             time.sleep(.05)
-        confirmed_settings(game,seed,token)
+        confirmed_settings(game,seed,token,perfect_rng=False)
         graph=Graph(native_map)
         requested=json.loads(route.read_text('utf8'))
         resolved=requested if requested.get('require_absent_008') else plan_for_map(graph,requested)
@@ -118,10 +151,35 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=Fa
         events=[json.loads(r) for r in log.read_text('utf8').splitlines()]
         checkpoints=[e for e in events if e.get('kind')=='checkpoint']
         if [e['goal'] for e in checkpoints]!=goals:raise ValueError('缺少本局的必经阶段记录')
-        if not any(e['goal'].startswith('refine_') and {'supergasmask','key6'}<=set(e['inventory']) for e in checkpoints):
-            raise ValueError('缺少本局 914 强化面具或 Omni 卡实物记录')
+        access_card = resolved.get('access_card','key6')
+        card_from_914 = resolved.get('card_source') == '914'
+        refinement_card = ('key5' if card_from_914 else 'key3') if access_card=='key5' else 'key6'
+        if not any(e['goal'].startswith('refine_') and {'supergasmask',refinement_card}<=set(e['inventory']) for e in checkpoints):
+            raise ValueError('缺少本局 914 强化面具或原版门卡的实物记录')
+        if access_card == 'key5' and not card_from_914 and not any(
+                e['goal']=='pickup_key5' and 'key5' in e['inventory'] for e in checkpoints):
+            raise ValueError('缺少本局原版五级卡的拾取记录')
         if events[-1].get('outcome')!='A1' or not events[-1].get('verified'):raise ValueError('缺少实时控制器的 A1 记录')
-        receipt={'seed':real_seed,'scene_seed':173,'perfect_rng':True,'ending':'A1','one_life':True,'loaded_saves':0,'wall_ms':elapsed,'under_8_min':elapsed<480000,'checkpoints':goals,'native_ticks':int(audit[2]),'native_queries':int(audit[4]),'run_token':token}
+        receipt={'seed':real_seed,'scene_seed':173,'perfect_rng':False,'ending':'A1','one_life':True,'loaded_saves':0,'wall_ms':elapsed,'under_8_min':elapsed<480000,'checkpoints':goals,'native_ticks':int(audit[2]),'native_queries':int(audit[4]),'run_token':token}
+        if log_only:
+            graphics = State(rows(game/'CB-telemetry.tsv','sample')).graphics
+            if not graphics or not graphics['log_only'] or graphics['world_draws'] or graphics['applied_gamma']:
+                raise ValueError('Log-only A1 lacks the native no-render receipt')
+            receipt['graphics'] = graphics
+        receipt['under_10_min'] = elapsed < 600_000
+        receipt['access_card'] = access_card
+        if 'refine_omni_mask' in goals:
+            mixes = [e['outputs'] for e in events if e.get('kind')=='914_single_omni']
+            if mixes != [['key6','mastercard','supergasmask']]:
+                raise ValueError('Very Fine lacks a receipt for exactly one stock Omni')
+            receipt['refinement_outputs'] = mixes[0]
+        if card_from_914:
+            upgrades = [e['card'] for e in events if e.get('kind')=='914_native_card']
+            if upgrades != ['key3','key4']:
+                raise ValueError('Missing the native level-three and level-four refinement receipts')
+            receipt['card_source'] = '914'
+            receipt['card_upgrades'] = [*upgrades, 'key5']
+        receipt['pocket_rng'] = 'map-and-scene-seed'
         if early_106:
             expected=['early_106_locked','early_106_sinking','early_106_pocket','early_106_exit']
             transitions=[e for e in events if e.get('kind') in expected]
@@ -132,6 +190,9 @@ def try_run(game,route,seed,attempt,timeout,slow,early_106=False,*,background=Fa
                 receipt['native_008_absent']=True
         receipt['opening_guard_exit']=confirmed_opening(game,seed,token)
         receipt['ci_audio']=verify_audio(game/'CB-gate-audio.tsv',seed,token)
+        display = confirmed_display_time(game,token,elapsed)
+        if display is not None:
+            receipt['speedrun_clock'] = display
         shutil.copy2(game/'CB-take.bin',attempt/'CB-take.bin')
         receipt['tape_sha256']=file_hash(attempt/'CB-take.bin')
         receipt['trace_sha256']=file_hash(game/'CB-173-take.tsv')
@@ -150,6 +211,13 @@ def run_replay(game,seed,reference,attempt,slow,*,background=False,render=None):
     base=json.loads((reference/'reference-candidate.json').read_text('utf8'))
     if file_hash(reference/'CB-take.bin')!=base['tape_sha256'] or file_hash(reference/'CB-173-take.tsv')!=base['trace_sha256']:
         raise ValueError('参考局文件与 A1 记录的校验值不同')
+    configured = game/'options.ini'
+    options = configparser.ConfigParser(interpolation=None)
+    options.read(configured, encoding='latin1')
+    if options.getboolean('general','perfect rng') != base['perfect_rng']:
+        options.set('general','perfect rng',str(int(base['perfect_rng'])))
+        with configured.open('w',encoding='latin1') as output:
+            options.write(output)
     shutil.copyfile(reference/'CB-take.bin',game/'CB-reference.bin')
     token=prepare(game,seed)
     proc=launch_game(game,background)
@@ -176,17 +244,26 @@ def run_replay(game,seed,reference,attempt,slow,*,background=False,render=None):
                 render.poll()
             if time.monotonic()-last_update>(180 if slow else 45):raise TimeoutError('重放未取得新的游戏帧')
             time.sleep(.025)
-        confirmed_settings(game,seed,token)
+        confirmed_settings(game,seed,token,perfect_rng=base['perfect_rng'])
         _,elapsed=result(game/'CB-race.tsv',seed)
         if int(status[2])!=base['native_ticks'] or int(status[4])!=base['native_queries']:
             raise ValueError('两次 A1 的逻辑帧数或观察调用总数不同')
         identical=compare(reference/'CB-173-take.tsv',game/'CB-173-take.tsv')
         if not identical['equal']:raise ValueError(f'173 或玩家的实际轨迹不同：{identical}')
         proof=dict(base,run_token=token,reference_token=base['run_token'],verified_replay=True,matched_ticks=identical['matched_ticks'],wall_ms=elapsed,under_8_min=elapsed<480000)
+        proof['under_10_min'] = elapsed < 600_000
         opening=confirmed_opening(game,seed,token)
         if opening!=base['opening_guard_exit']:
             raise ValueError('两次守卫退场时的 173 距离或高度差不同')
         proof['ci_audio']=verify_audio(game/'CB-gate-audio.tsv',seed,token)
+        display = confirmed_display_time(game,token,elapsed)
+        if display is not None:
+            proof['speedrun_clock'] = display
+        if render:
+            graphics = st.graphics
+            if graphics is None or graphics['log_only'] or graphics['world_draws']<=0 or graphics['applied_gamma']!=2.0:
+                raise ValueError('Rendered proof is missing the real-time Gamma 2.0 pass')
+            proof['graphics'] = graphics
         (attempt/'result.json').write_text(json.dumps(proof,indent=2)+'\n',encoding='utf8');print(json.dumps(proof),flush=True)
         return 0
     except (OSError,ValueError,RuntimeError) as error:

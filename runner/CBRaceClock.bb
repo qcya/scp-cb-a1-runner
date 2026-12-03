@@ -1,7 +1,59 @@
 ; Wall clock from the first active gameplay frame to the original A1 assignment.
-; The engine still handles the ending, UI and every action. No timer is drawn.
+; The recorded wall time and the displayed inventory-paused timer are separate.
 Global CBRaceArmed%, CBRaceStarted%, CBRaceStartMs%, CBRaceRoom$
 Global CBOneLifeViolation$
+Global CBInvClockPaused%, CBInvClockOpened%, CBInvClockTotal%, CBTimerFinal%
+
+Function CBRaceActiveMs%(now%)
+    Local paused%=CBInvClockTotal
+    If CBInvClockPaused Then paused=paused+(now-CBInvClockOpened)
+    Return Max(0,now-CBRaceStartMs-paused)
+End Function
+
+Function CBTimerStamp(kind$, now%)
+    Local f%, t$=Chr(9)
+    If kind="start" Then
+        f=WriteFile("CB-speedrun-clock.tsv")
+        If f<>0 Then WriteLine f,"event"+t+"token"+t+"winmm_ms"+t+"active_ms"
+    Else
+        f=OpenFile("CB-speedrun-clock.tsv")
+        If f<>0 Then SeekFile f,FileSize("CB-speedrun-clock.tsv")
+    EndIf
+    If f=0 Then Return
+    WriteLine f,kind+t+FilmLaunchToken+t+Str(now)+t+Str(CBRaceActiveMs(now))
+    CloseFile f
+End Function
+
+Function CBUpdateInventoryTimer()
+    If Not (CBRaceStarted And CBRaceArmed) Then Return
+    If InvOpen And (Not CBInvClockPaused) Then
+        CBInvClockOpened=MilliSecs()
+        CBInvClockPaused=True
+        CBTimerStamp("pause",CBInvClockOpened)
+    ElseIf (Not InvOpen) And CBInvClockPaused Then
+        Local now%=MilliSecs()
+        CBInvClockTotal=CBInvClockTotal+now-CBInvClockOpened
+        CBInvClockPaused=False
+        CBTimerStamp("resume",now)
+    EndIf
+End Function
+
+Function CBDrawRaceTimer()
+    If Not CBRaceStarted Or MainMenuOpen Or CBOneLifeViolation<>"" Then Return
+    Local ms%=CBTimerFinal
+    If ms<0 Then ms=CBRaceActiveMs(MilliSecs())
+    Local minutes$=Str(Int(ms/60000))
+    If Len(minutes)<2 Then minutes="0"+minutes
+    Local label$=minutes+":"+Right("00"+Str((ms/1000) Mod 60),2)+"."+Right("000"+Str(ms Mod 1000),3)
+    Local margin%=Max(8,Int(GraphicHeight*0.014))
+    SetFont Font3
+    Local x%=GraphicWidth-margin-StringWidth(label)
+    Color 0,0,0
+    Text x+1,margin+1,label
+    Color 255,255,255
+    Text x,margin,label
+    SetFont Font1
+End Function
 Global CBFrameLimit%, CBFrameStride%, CBFrameTicks%, CBFrameNumber%
 Global CBFrameClock%, CBFrameFolder$, CBFrameStream%
 
@@ -55,6 +107,9 @@ Function CBRaceArm()
 	CBRaceArmed=True
 	CBRaceStarted=False
 	CBRaceRoom=""
+	CBInvClockPaused=False
+	CBInvClockTotal=0
+	CBTimerFinal=-1
 	Local ck%=WriteFile("CB-clock.tsv")
 	If ck<>0 Then
 		WriteLine ck,"event"+Chr(9)+"seed"+Chr(9)+"winmm_ms"
@@ -126,6 +181,7 @@ Function CBRaceFrame()
 		CBRaceStarted=True
 		CBRaceStartMs=MilliSecs()
 		CBClockStamp("start",CBRaceStartMs)
+		CBTimerStamp("start",CBRaceStartMs)
 		CBRaceRecord("start",0,PlayerRoom\RoomTemplate\Name)
 	EndIf
 	If PlayerRoom\RoomTemplate\Name<>CBRaceRoom Then
@@ -138,6 +194,8 @@ Function CBRaceA1()
 	If CBRaceStarted And CBRaceArmed And SelectedEnding="A1" And Contained106=False Then
 		Local endMs%=MilliSecs()
 		CBClockStamp("finish",endMs)
+		CBTimerFinal=CBRaceActiveMs(endMs)
+		CBTimerStamp("finish",endMs)
 		CBRaceRecord("finish",endMs-CBRaceStartMs,"A1")
 		CBRaceArmed=False
 	EndIf

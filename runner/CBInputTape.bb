@@ -1,6 +1,7 @@
 ; Input and environment replay for fresh one-life filming runs. The tape holds
 ; observed query results. Actor coordinates and outcomes are never restored.
 Global CBIO%, CBIOReplay%, CBIOTick%, CBIOFault%, CBIOCount%, CBIOStarted%
+Global CBPocketSeed%
 
 Function CBIOStatus(kind$,where%)
     Local f%=WriteFile("CB-tape-status.tsv")
@@ -32,7 +33,11 @@ Function CBIOBegin()
     If config=0 Then CBIOFail(-8) : Return
     WriteLine config,FilmLaunchToken+tab+RandomSeed+tab+Str(CBTakeSeed)+tab+Str(Abs(Int(PerfectRNG)))+tab+Str(Abs(Int(IntroEnabled)))
     CloseFile config
-    If CBTakeSeed<>173 Or (Not PerfectRNG) Or IntroEnabled Then CBIOFail(-8) : Return
+    If CBTakeSeed<>173 Or GuaranteedOmni Or IntroEnabled Then CBIOFail(-8) : Return
+    ; A new reference uses the game clock for the original RNG. Replay
+    ; uses the seed observed in that reference, along with its inputs.
+    CBPocketSeed = GetRandomSeed() Xor CBTakeSeed
+    If Not PerfectRNG Then SeedRnd CBTapeInt(-9,MilliSecs())
     CBIOStatus("active",0)
 End Function
 
@@ -100,6 +105,18 @@ Function CBEnterDraw%(site%)
     SeedRnd CBTakeMix(CBTakeMix(CBTakeSeed,site),CBTakeMix(CBIOTick+1,CBDrawAtSite(site)))
     Return previous
 End Function
+; Keep the route draw on a stream shared by the fixed map and scene seeds.
+; The original bounds, case table and loot stream stay independent.
+Function CBPocketRand%(site%,lower%,upper%=1)
+    If PerfectRNG Then Return CBGameRand(site,lower,upper)
+    Local prior%=RndSeed()
+    SeedRnd CBPocketSeed
+    Local picked%=Rand(lower,upper)
+    CBPocketSeed=RndSeed()
+    SeedRnd prior
+    Return CBTapeInt(site,picked)
+End Function
+
 Function CBGameRand%(site%,lower%,upper%=1)
     If Not CBIOStarted Then Return Rand(lower,upper)
     Local backup%=CBEnterDraw(site)

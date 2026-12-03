@@ -2,6 +2,8 @@
   "seed": "PC011100000110T",
   "seedNumber": 1120430,
   "profile": "omni",
+  "access_card": "key5",
+  "card_source": "914",
   "strategy": "early_106",
   "require_absent_008": true,
   "source": "map-generator prediction; requires native validation",

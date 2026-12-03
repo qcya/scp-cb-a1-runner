@@ -4,13 +4,37 @@ Type CBLabel
     Field picture%
     Field asset$
 End Type
-Global CBLocaleLoaded%
+Global CBLocaleLoaded%, CBLocaleReady%
+
+Type CBUnmappedLabel
+    Field key$
+End Type
+
+Function CBLocaleMissing(key$)
+    For prior.CBUnmappedLabel=Each CBUnmappedLabel
+        If prior\key=key Then Return
+    Next
+    prior=New CBUnmappedLabel
+    prior\key=key
+    Local f%
+    If FileType("CB-locale-unmapped.tsv")=1 Then
+        f=OpenFile("CB-locale-unmapped.tsv")
+        If f<>0 Then SeekFile f,FileSize("CB-locale-unmapped.tsv")
+    Else
+        f=WriteFile("CB-locale-unmapped.tsv")
+    EndIf
+    If f<>0 Then
+        WriteLine f,Str(CBIOTick)+Chr(9)+key
+        CloseFile f
+    EndIf
+End Function
 
 Function CBLocaleDraw%(key$, x%, y%)
     If Not CBLocaleLoaded Then
         CBLocaleLoaded=True
         Local index%=ReadFile("Data\CB-locale.txt")
         If index<>0 Then
+            CBLocaleReady=True
             While Not Eof(index)
                 Local labelKey$=ReadLine(index), asset$=ReadLine(index)
                 If labelKey<>"" And asset<>"" Then
@@ -36,5 +60,6 @@ Function CBLocaleDraw%(key$, x%, y%)
             Return True
         EndIf
     Next
+    If CBLocaleReady Then CBLocaleMissing(key) : Return True
     Return False
 End Function

@@ -42,10 +42,26 @@ def instrument(src):
         'Function DrawTiledImageRect(img%, srcX%, srcY%, srcwidth#, srcheight#, x%, y%, width%, height%)\n\t\n\tLocal x2% = x\n\tWhile x2 < x+width\n\t\tLocal y2% = y\n\t\tWhile y2 < y+height\n\t\t\tIf x2 + srcwidth > x + width Then srcwidth = srcwidth - Max((x2 + srcwidth) - (x + width), 1)\n\t\t\tIf y2 + srcheight > y + height Then srcheight = srcheight - Max((y2 + srcheight) - (y + height), 1)\n\t\t\tDrawImageRect(img, x2, y2, srcX, srcY, srcwidth, srcheight)\n\t\t\ty2 = y2 + srcheight\n\t\tWend\n\t\tx2 = x2 + srcwidth\n\tWend\n\t\nEnd Function',
         'Function DrawTiledImageRect(img%, srcX%, srcY%, srcwidth#, srcheight#, x%, y%, width%, height%)\n\t\n\tLocal x2% = x, tileW% = Max(1,Int(srcwidth+0.5)), tileH% = Max(1,Int(srcheight+0.5))\n\tWhile x2 < x+width\n\t\tLocal drawW% = Min(tileW,x+width-x2)\n\t\tLocal y2% = y\n\t\tWhile y2 < y+height\n\t\t\tLocal drawH% = Min(tileH,y+height-y2)\n\t\t\tDrawImageRect(img,x2,y2,srcX,srcY,drawW,drawH)\n\t\t\ty2 = y2+drawH\n\t\tWend\n\t\tx2 = x2+drawW\n\tWend\n\t\nEnd Function')])
     rewrite(src/'Main.bb',[
+        ('Global ShowFPS = True ;GetOptionInt("graphics", "show FPS")',
+         'Global ShowFPS = GetOptionInt("graphics", "show FPS")'),
         ('Include "UpdateEvents.bb"','Include "UpdateEvents.bb"\nInclude "CBTelemetry.bb"\nInclude "CBRaceClock.bb"\nInclude "CBLocale.bb"'),
         ('\n\t\tRenderWorld2()\n','\n\t\tRenderWorld2()\n\t\tCBSnapshot()\n'),
         ('\n\t\tUpdateStreamSounds()\n','\n\t\tCBRaceFrame()\n\t\tUpdateStreamSounds()\n'),
-        ('\n\tFlip Vsync Lor MainMenuOpen','\n\tCBRecordPixels()\n\tFlip Vsync Lor MainMenuOpen'),
+        ('\n\tFlip Vsync Lor MainMenuOpen',
+         '\n\tCBUpdateInventoryTimer()\n\tIf (Not CBLogOnly) Or MainMenuOpen Then\n'
+         '\t\tCBDrawRaceTimer()\n\t\tCBRecordPixels()\n\t\tFlip Vsync Lor MainMenuOpen\n\tEndIf'),
+        ('Global ShowFPS = GetOptionInt("graphics", "show FPS")',
+         'Global ShowFPS = GetOptionInt("graphics", "show FPS")\n'
+         'Global CBLogOnly%=FileType("CB-log-only.txt")=1\n'
+         'Global CBWorldDraws%, CBGammaApplied#'),
+        ('\n\t\tUpdateBlur(BlurVolume)', '\n\t\tIf Not CBLogOnly Then UpdateBlur(BlurVolume)'),
+        ('Max((1.0-SecondaryLightOn)*0.9, darkA)',
+         'Max((1.0-SecondaryLightOn)*0.9/Max(ScreenGamma,1.0), darkA)'),
+        ('\n\t\tIf (hasBattery) Then\n\t\t\tRenderWorld()\n\t\tEndIf\n\tElse\n\t\tRenderWorld()\n',
+         '\n\t\tIf hasBattery Then CBDrawWorld()\n\tElse\n\t\tCBDrawWorld()\n'),
+        ('\n\tUpdatePostProcess()\n','\n\tIf Not CBLogOnly Then UpdatePostProcess()\n'),
+        ('\n\tCameraProjMode Camera,0\n\tRenderWorld()\n',
+         '\n\tCameraProjMode Camera,0\n\tCBDrawWorld()\n'),
         ('Function Graphics3DExt%(width%,height%,depth%=32,mode%=2)',
          'Function Graphics3DExt%(width%,height%,depth%=32,mode%=2)\n'
          '\tIf FileType("CB-render-pipe.txt")=1 Then CallDLL("CBRender.dll","CBInstallRender")'),
@@ -67,6 +83,35 @@ def instrument(src):
             Text GraphicWidth-cbMargin-StringWidth(cbLabel),GraphicHeight-cbMargin-StringHeight(cbLabel),cbLabel
             SetFont Font1
         EndIf''')])
+    rewrite(src/'Menu.bb', [
+        ('\t\t\tText(GraphicWidth / 2, GraphicHeight / 2 + 80, strtemp, True, True)',
+         '\t\t\tIf Not CBLocaleDraw("ui:loading-title",GraphicWidth/2,GraphicHeight/2+80) Then\n'
+         '\t\t\t\tText(GraphicWidth / 2, GraphicHeight / 2 + 80, strtemp, True, True)\n\t\t\tEndIf'),
+        ('\t\t\tRowText(strtemp, GraphicWidth / 2-200, GraphicHeight / 2 +120,400,300,True)',
+         '\t\t\tIf Not CBLocaleReady Then RowText(strtemp, GraphicWidth / 2-200, GraphicHeight / 2 +120,400,300,True)'),
+        ('\t\t\tColor 0,0,0\n\t\t\tSetFont Font2\n'
+         '\t\t\tText(GraphicWidth / 2 + 1, GraphicHeight / 2 + 80 + 1, SelectedLoadingScreen\\title, True, True)',
+         '\t\t\tIf Not CBLocaleDraw("ui:loading-title",GraphicWidth/2,GraphicHeight/2+80) Then\n'
+         '\t\t\tColor 0,0,0\n\t\t\tSetFont Font2\n'
+         '\t\t\tText(GraphicWidth / 2 + 1, GraphicHeight / 2 + 80 + 1, SelectedLoadingScreen\\title, True, True)'),
+        ('\t\t\tRowText(SelectedLoadingScreen\\txt[LoadingScreenText], GraphicWidth / 2-200, GraphicHeight / 2 +120,400,300,True)',
+         '\t\t\tRowText(SelectedLoadingScreen\\txt[LoadingScreenText], GraphicWidth / 2-200, GraphicHeight / 2 +120,400,300,True)\n\t\t\tEndIf'),
+        ('\t\tColor 0,0,0\n\t\tText(GraphicWidth / 2 + 1, GraphicHeight / 2 - 100 + 1, "LOADING - " + percent + " %", True, True)\n'
+         '\t\tColor 255,255,255\n\t\tText(GraphicWidth / 2, GraphicHeight / 2 - 100, "LOADING - " + percent + " %", True, True)',
+         '\t\tIf CBLocaleDraw("ui:loading",GraphicWidth/2-28,GraphicHeight/2-110) Then\n'
+         '\t\t\tColor 255,255,255\n\t\t\tText GraphicWidth/2+2,GraphicHeight/2-110,Str(percent)+"%"\n'
+         '\t\tElse\n\t\t\tColor 255,255,255\n'
+         '\t\t\tText(GraphicWidth / 2, GraphicHeight / 2 - 100, "LOADING - " + percent + " %", True, True)\n\t\tEndIf'),
+        ('\t\t\tText(GraphicWidth / 2, GraphicHeight - 50, "PRESS ANY KEY TO CONTINUE", True, True)',
+         '\t\t\tIf Not CBLocaleDraw("ui:continue",GraphicWidth/2,GraphicHeight-60) Then\n'
+         '\t\t\t\tText(GraphicWidth / 2, GraphicHeight - 50, "PRESS ANY KEY TO CONTINUE", True, True)\n\t\t\tEndIf'),
+        ('\t\tText GraphicWidth-100,GraphicHeight-90,"LOADING: "+QuickLoadPercent+"%",1',
+         '\t\tIf CBLocaleDraw("ui:loading",GraphicWidth-116,GraphicHeight-91) Then\n'
+         '\t\t\tText GraphicWidth-97,GraphicHeight-90,Str(QuickLoadPercent)+"%"\n'
+         '\t\tElse\n\t\t\tText GraphicWidth-100,GraphicHeight-90,"LOADING: "+QuickLoadPercent+"%",1\n\t\tEndIf'),
+    ])
+    rewrite(src/'Effects.bb',[('Function ProcessGammaEffect(gamma#)',
+                              'Function ProcessGammaEffect(gamma#)\n\tCBGammaApplied=gamma')])
     rewrite(src/'UpdateEvents.bb',[('SelectedEnding = "A1"','SelectedEnding = "A1"\n                                        CBRaceA1()')])
     rewrite(src/'Save.bb',[(f'Function {func}(file$)',f'Function {func}(file$)\n    CBRaceArmed=False') for func in ('LoadGame','LoadGameQuick')])
     for name in ('CBTelemetry.bb','CBRaceClock.bb','CBLocale.bb'):

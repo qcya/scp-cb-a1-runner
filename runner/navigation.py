@@ -28,8 +28,72 @@ def flat(a, b):
     return hypot(a[0]-b[0], a[2]-b[2])
 
 
+def basement_zombies(state):
+    if getattr(state,'room','')!='room049' or state.pos[1]>-8:
+        return ()
+    return tuple(pos for kind,pos,phase,idle,_ in state.npcs
+                 if kind==11 and not idle and phase in (1,2,3) and abs(state.pos[1]-pos[1])<1.2)
+
+
+def segment_clearance(start, end, obstacle):
+    dx, dz = end[0]-start[0], end[2]-start[2]
+    squared = dx*dx + dz*dz
+    if squared == 0:
+        return flat(start,obstacle)
+    progress = ((obstacle[0]-start[0])*dx+(obstacle[2]-start[2])*dz)/squared
+    t = max(0., min(1.,progress))
+    return hypot(start[0]+t*dx-obstacle[0], start[2]+t*dz-obstacle[2])
+
+
 def metric(a, b):
     return hypot(flat(a, b), 1.55*(a[1]-b[1]))
+
+
+@dataclass(frozen=True)
+class HallwayTurn:
+    """A finite curve whose ends are tangent to the two straight corridors."""
+    corner: tuple
+    entry: tuple
+    exit: tuple
+
+    @staticmethod
+    def taper(t):
+        # Quintic Bezier weights for the incoming direction. The first three
+        # control points are equally spaced along the entry ray. The exit uses
+        # the reflected weights. Curvature is zero where we join the straights.
+        u = 1-t
+        return u**3 * (u*u + 3.75*t*u + 5*t*t)
+
+    @staticmethod
+    def slope(t):
+        u = 1-t
+        return 1.25*u**2 * (u*u + 4*t*u + 12*t*t)
+
+    def point(self, t):
+        before, after = self.taper(t), self.taper(1-t)
+        return (self.corner[0] - before*self.entry[0] + after*self.exit[0],
+                self.corner[1],
+                self.corner[2] - before*self.entry[1] + after*self.exit[1])
+
+    def tangent(self, t):
+        before, after = self.slope(t), self.slope(1-t)
+        return (before*self.entry[0] + after*self.exit[0],
+                before*self.entry[1] + after*self.exit[1])
+
+    def progress(self, pos):
+        # Project onto the sum of the two equal-length rays. This coordinate
+        # increases through the whole bend, so it can be inverted by bisection.
+        dx, dz = (a+b for a,b in zip(self.entry,self.exit))
+        target = (pos[0]-self.corner[0])*dx + (pos[2]-self.corner[2])*dz
+        lower, upper = 0.0, 1.0
+        for _ in range(10):
+            t = (lower+upper)/2
+            x, _, z = self.point(t)
+            if (x-self.corner[0])*dx + (z-self.corner[2])*dz < target:
+                lower = t
+            else:
+                upper = t
+        return (lower+upper)/2
 
 
 @dataclass
@@ -91,7 +155,7 @@ class Graph:
         return closest
 
     def route_after_pocket(self, state, destination):
-        """Rejoin the objective from the stock Perfect RNG exit in this game."""
+        """Rejoin the objective from the native pocket exit in this game."""
         from collections import deque
         from live_plan import AVOID_TRANSIT, room_neighbors
 
@@ -118,7 +182,7 @@ class Graph:
                         here = previous[here]
                     return path[::-1]
                 for other in sorted(neighbors[here], key=lambda r: self.rooms[r][1]):
-                    if other in previous or self.rooms[other][0] in forbidden:
+                    if other in previous or self.rooms[other][0] in forbidden and other!=destination:
                         continue
                     previous[other] = here
                     queue.append(other)
@@ -139,10 +203,17 @@ class Graph:
         goals = sorted(goals,key=lambda i: metric(target,self.ways[i].pos))
         best_goal = metric(target,self.ways[goals[0]].pos)
         candidates = {i for i in goals[:8] if metric(target,self.ways[i].pos) < best_goal+1.1}
+        zombies = basement_zombies(state)
+
+        def obstacle_cost(start, end):
+            return sum(15*max(0,1.6-segment_clearance(start,end,zombie))
+                       for zombie in zombies if flat(end,zombie)<flat(start,zombie)+.15)
+
         queue = []
         cost, prev = {}, {}
         for i in entries:
-            cost[i] = metric(state.pos,self.ways[i].pos)
+            end = self.ways[i].pos
+            cost[i] = metric(state.pos,end) + obstacle_cost(state.pos,end)
             heappush(queue,(cost[i],i))
         found, total = None, float('inf')
         while queue:
@@ -168,7 +239,7 @@ class Graph:
                 door = state.doors.get(dw.door)
                 if door and not door.open and not state.can_use(door):
                     continue
-                new = price + dist(w.pos,dw.pos) + (0.85 if dw.door else 0)
+                new = price + dist(w.pos,dw.pos) + (0.85 if dw.door else 0) + obstacle_cost(w.pos,dw.pos)
                 if new < cost.get(j,float('inf')):
                     prev[j],cost[j] = i,new
                     heappush(queue,(new,j))
@@ -204,6 +275,9 @@ class State:
         self.last_hit_age_ms = None
         self.hazmat = None
         self.injuries,self.bloodloss = 0.,0.
+        self.scp106,self.scp106_pos = None,None
+        self.statue = None
+        self.graphics,self.tick = None,None
         for u in records[1:-1]:
             kind = u[0]
             if kind=='capability':
@@ -221,6 +295,18 @@ class State:
                 self.hazmat = int(u[1])
             elif kind=='health':
                 self.injuries,self.bloodloss = float(u[1]),float(u[2])
+            elif kind=='graphics':
+                self.graphics = dict(log_only=bool(int(u[1])), gamma=float(u[2]),
+                                     applied_gamma=float(u[3]), secondary_lights=float(u[4]),
+                                     world_draws=int(u[5]))
+                self.tick = int(u[6])
+            elif kind=='scp106':
+                self.scp106 = float(u[1]), bool(int(u[2])), bool(int(u[3]))
+                if len(u)>=7:
+                    self.scp106_pos = xyz(u,4)
+            elif kind=='statue':
+                if not int(u[4]):
+                    self.statue = xyz(u,1)
             elif kind=='last_hit_age_ms':
                 self.last_hit_age_ms=int(u[1])
             elif kind=='closest':

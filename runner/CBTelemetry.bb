@@ -3,6 +3,13 @@
 Global CBSequence%, CBLastSample%, CBGraphFirst%, CBGraphLast%, CBGraphRevision%
 Global CBGraphOutside%
 
+; Leave camera projections and gameplay calls in their original order.
+Function CBDrawWorld()
+	If CBLogOnly Then Return
+	RenderWorld()
+	CBWorldDraws=CBWorldDraws+1
+End Function
+
 Function CBPos$(obj%)
 	Local t$ = Chr(9)
 	Return Str(EntityX(obj,True))+t+Str(EntityY(obj,True))+t+Str(EntityZ(obj,True))
@@ -68,6 +75,9 @@ Function CBSnapshot()
 	WriteLine f,"status"+t+Str(Stamina)+t+Str(BlinkTimer)+t+Str(KillTimer)+t+SelectedEnding+t+Str(InvOpen)+t+sel+t+Str(RemoteDoorOn)+t+Str(WearingGasMask)+t+Str(Contained106)+t+Str(MenuOpen)+t+Str(GodMode)+t+Str(NoClip)+t+Str(Playable)+t+Str(GrabbedEntity)+t+Str(Crouch)+t+Str(MouseSens)+t+Str(InvertMouse)
 	WriteLine f,"closest"+t+Str(ci)+t+Str(cd)+t+Str(ClosestButton)
 	WriteLine f,"health"+t+Str(Injuries)+t+Str(Bloodloss)
+	WriteLine f,"graphics"+t+Str(CBLogOnly)+t+Str(ScreenGamma)+t+Str(CBGammaApplied)+t+Str(SecondaryLightOn)+t+Str(CBWorldDraws)+t+Str(CBIOTick)
+	If Curr106<>Null Then WriteLine f,"scp106"+t+Str(Curr106\State)+t+Str(Curr106\Idle)+t+Str(Achievements(AchvTesla))+t+CBPos(Curr106\Collider)
+	If Curr173<>Null Then WriteLine f,"statue"+t+CBPos(Curr173\Collider)+t+Str(Curr173\Idle)
 	If CBBackground Then
 		WriteLine f,"display"+t+Str(GraphicWidth)+t+Str(GraphicHeight)
 		WriteLine f,"input"+t+Str(CBInputKeyDown(17))+t+Str(CBInputKeyDown(30))+t+Str(CBInputKeyDown(31))+t+Str(CBInputKeyDown(32))+t+Str(CBInputKeyDown(42))+t+Str(CBInputMouseDown(1))
@@ -81,7 +91,8 @@ Function CBSnapshot()
 		If it\Picked=False And it\collider<>0 Then
 			Local itemtype$=it\itemtemplate\tempname
 			If it\itemtemplate\name="Mastercard" Then itemtype="mastercard"
-			If Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hazmatsuit" Or itemtype="hand" Or itemtype="mastercard" Or itemtype="firstaid" Then
+			If it\itemtemplate\name="Playing Card" Then itemtype="playing_card"
+			If Left(itemtype,3)="key" Or Instr(itemtype,"gasmask")<>0 Or itemtype="hazmatsuit" Or itemtype="hand" Or itemtype="mastercard" Or itemtype="playing_card" Or itemtype="firstaid" Or itemtype="finefirstaid" Then
 				Local canSee%=False
 				If EntityDistance(Camera,it\collider)<4.0 Then canSee=EntityVisible(Camera,it\collider)
 				WriteLine f,"item"+t+Str(it\collider)+t+itemtype+t+CBPos(it\collider)+t+Str(canSee)
@@ -90,7 +101,7 @@ Function CBSnapshot()
 	Next
 	For e=Each Events
 		Select e\EventName
-			Case "room2sl","room049","008","room079","gateaentrance","gatea","914","room2ccont","room2tesla","106sinkhole","lockroom173"
+			Case "room2sl","room049","008","room079","gateaentrance","gatea","914","room2ccont","room2tesla","106sinkhole","lockroom173","pocketdimension"
 				WriteLine f,"event"+t+e\EventName+t+Str(e\room\obj)+t+Str(e\EventState)+t+Str(e\EventState2)+t+Str(e\EventState3)
 		End Select
 	Next
@@ -124,10 +135,14 @@ Function CBSnapshot()
 			CBTarget(f,"output",r\Objects[3])
 		Case "room2tesla", "room2tesla_lcz", "room2tesla_hcz"
 			CBTarget(f,"coil",r\Objects[1])
+			For i=0 To 2
+				CBTarget(f,"tesla_arc"+Str(i),r\Objects[i])
+			Next
 		Case "room2sl"
 			CBTarget(f,"lockdown",r\Levers[0])
 		Case "room2ccont"
 			CBTarget(f,"remote",r\Objects[5])
+			CBTarget(f,"secondary_lights",r\Objects[3])
 		Case "room049"
 			For i=0 To 3
 				CBTarget(f,"lift"+Str(i),r\Objects[i])

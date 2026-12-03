@@ -62,7 +62,7 @@ def archived_finish(game, seed, token, timeout=8, *, early_106=False, without_00
                 if (elapsed != proof.get('wall_ms') or native_start(attempt, seed, elapsed) is None
                         or tape_status(attempt)[:2] != ['finished', token]):
                     continue
-                confirmed_settings(attempt, seed, token)
+                confirmed_settings(attempt, seed, token, perfect_rng=proof.get('perfect_rng',True))
                 confirmed_opening(attempt, seed, token)
                 verify_audio(attempt / 'CB-gate-audio.tsv', seed, token)
                 return attempt, elapsed, proof

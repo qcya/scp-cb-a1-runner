@@ -1,6 +1,7 @@
 """Reconcile a seed route with the room crossings in this actual Steam game."""
 from collections import defaultdict,deque
 from heapq import heappop, heappush
+from math import dist
 
 AVOID_TRANSIT={'room049','room860','room2tunnel','room3storage','room2servers','lockroom2','lockroom3','room2gw','room2gw_b','room3gw','room2tesla','room2tesla_lcz','room2tesla_hcz'}
 
@@ -76,6 +77,16 @@ def plan_early_106(graph, standard, state):
     index = next((i for i, s in enumerate(stages) if s['goal'] == branch), -1)
     if index < 1 or index+1 >= len(stages) or stages[index-1]['goal'] != 'refine_omni_mask' or stages[index+1]['goal'] != ('remote_off' if absent_008 else 'contain_008'):
         raise ValueError('提前走 106 的前后路线阶段与当前模式不符')
+    use_level_five = absent_008 and standard.get('access_card') == 'key5'
+    use_914 = use_level_five and standard.get('card_source') == '914'
+    if use_914:
+        stages[index-1] = dict(stages[index-1],goal='refine_level5_mask')
+    elif use_level_five:
+        stages[index-1] = dict(stages[index-1],goal='refine_key2_mask')
+        stages[index+1:index+1] = [
+            {'room':'room049','goal':'pickup_key4','path':[]},
+            {'room':'room2sroom','goal':'pickup_key5','path':[]},
+        ]
     holes = {room for room, event in state.room_events if event == '106sinkhole'
              and room in graph.rooms and graph.rooms[room][0] in ('room3', 'room3_2', 'room4')
              and graph.rooms[room][1][2] >= 104}
@@ -88,33 +99,54 @@ def plan_early_106(graph, standard, state):
     statue_airlocks = {room for room,event in state.room_events if event=='lockroom173'}
 
     def shortest(start, destinations, minimum_z, forbidden, avoid_rooms=(), prefer_without=()):
-        previous = {start: None}
-        costs = {start: 0}
-        queue = [(0,graph.rooms[start][1],start)]
+        # The game exports the connected corridor and stair waypoints. A
+        # doorway-to-doorway path scores the actual floor distance, including
+        # vertical travel, rather than charging one unit per visited room.
+        eligible = {room for room,(name,pos) in graph.rooms.items()
+                    if pos[2]>=minimum_z and room not in avoid_rooms
+                    and (room in destinations or (name not in forbidden and room not in holes))}
+        eligible.add(start)
+        origin = graph.rooms[start][1]
+        costs, previous, queue = {}, {}, []
+        for node, way in graph.ways.items():
+            if way.room==start:
+                price = dist(origin,way.pos)
+                costs[node] = price
+                heappush(queue,(price,way.pos,node))
+        finish, finish_cost = None, float('inf')
         while queue:
-            cost, _, room = heappop(queue)
-            if cost != costs[room]:
+            price, _, node = heappop(queue)
+            if price!=costs[node] or price>=finish_cost:
                 continue
-            if room in destinations:
-                path = []
-                while room is not None:
-                    path.append(room_point(graph, room))
-                    room = previous[room]
-                return path[::-1]
-            for other in neighbors[room]:
-                name, pos = graph.rooms[other]
-                if pos[2] < minimum_z or name in forbidden or other in avoid_rooms or (other in holes and other not in destinations):
+            way = graph.ways[node]
+            if way.room in destinations:
+                total = price+dist(way.pos,graph.rooms[way.room][1])
+                if total<finish_cost:
+                    finish, finish_cost = node,total
+            for link in way.neighbors:
+                other = graph.ways.get(link)
+                if other is None or other.room not in eligible:
                     continue
-                step = 8 if name.startswith('room2tesla') else 1
-                if name in prefer_without:
-                    step += len(graph.rooms)
-                new_cost = cost+step
-                if new_cost >= costs.get(other,float('inf')):
-                    continue
-                costs[other] = new_cost
-                previous[other] = room
-                heappush(queue,(new_cost,pos,other))
-        raise ValueError('实机路点没有连通提前走 106 所需的房间')
+                distance = dist(way.pos,other.pos) + (.55 if other.door else 0)
+                if other.room!=way.room:
+                    label = graph.rooms[other.room][0]
+                    if label.startswith('room2tesla'):
+                        distance += 56
+                    if label in prefer_without:
+                        distance += 8*len(graph.rooms)
+                candidate = price+distance
+                if candidate<costs.get(link,float('inf')):
+                    costs[link],previous[link] = candidate,node
+                    heappush(queue,(candidate,other.pos,link))
+        if finish is not None:
+            route = []
+            while finish is not None:
+                room = graph.ways[finish].room
+                if not route or room!=route[-1]:
+                    route.append(room)
+                finish = previous.get(finish)
+            return [room_point(graph,room) for room in reversed(route)]
+        raise ValueError('本局可通行的原生路点没有连通起点和目标')
 
     if absent_008:
         # Keep the ranked path if the original game's doors, rooms and sinkholes
@@ -127,8 +159,12 @@ def plan_early_106(graph, standard, state):
             destinations = holes if i == index else {r for r,(name,_) in graph.rooms.items()
                                                      if name.casefold() == stage['room'].casefold()}
             minimum_z = 104 if i <= index else 0
-            banned = forbidden | ({'checkpoint1'} if i <= index else set())
-            prefer_without = {'room3servers2'} if stage['goal']=='remote_off' else set()
+            banned = forbidden | ({'checkpoint1'} if i <= index or use_level_five else set())
+            if use_level_five and i > index:
+                # The west checkpoint via 966 and the straight passage by
+                # 860 connect the original storage room to the A route.
+                banned -= {'room966','room860'}
+            prefer_without = {'room3servers2'} if (not use_level_five or use_914) and stage['goal']=='remote_off' else set()
             avoid_rooms = statue_airlocks if i == index else set()
             try:
                 hops = [graph.room(p) for p in stage['path']]
@@ -139,10 +175,27 @@ def plan_early_106(graph, standard, state):
                      and all(graph.rooms[r][0] not in banned and graph.rooms[r][1][2] >= minimum_z for r in hops)
                      and not any(graph.rooms[r][0] in prefer_without for r in hops)
                      and not any(r in holes or r in avoid_rooms for r in hops[:-1]))
-            path = ([room_point(graph,r) for r in hops] if valid else
-                    shortest(here,destinations,minimum_z,banned,avoid_rooms,prefer_without))
+            try:
+                path = shortest(here,destinations,minimum_z,banned,avoid_rooms,prefer_without)
+            except ValueError:
+                if not valid:
+                    raise
+                path = [room_point(graph,r) for r in hops]
+            added = dict(stage,**path[-1],path=path,crossings=len(path)-1)
+            if use_level_five and stage['goal']=='pickup_key5':
+                exits = []
+                for neighbor in sorted(neighbors[here],key=lambda r:graph.rooms[r][1]):
+                    if graph.rooms[neighbor][0] in banned:
+                        continue
+                    try:
+                        onward = shortest(neighbor,destinations,minimum_z,banned,avoid_rooms | {here})
+                    except ValueError:
+                        continue
+                    exits.append([room_point(graph,here),*onward])
+                if exits:
+                    added['elevator_exits'] = exits
             here = graph.room(path[-1])
-            stages[i] = dict(stage,**path[-1],path=path,crossings=len(path)-1)
+            stages[i] = added
             if i == index:
                 stages[i]['exit'] = room_point(graph,tunnel)
         return dict(standard, source='live Steam waypoints and native SCP-106 events',

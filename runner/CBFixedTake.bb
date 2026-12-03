@@ -1,6 +1,22 @@
 ; Film rehearsal runs at 60 logical updates per simulated second. Real A1 timing
 ; is still recorded by CB-clock.tsv and never derived from the rehearsal tick.
 Global CBTakeTick%, CBTakeActive%, CBTakePriorRnd%, CBTakeTraceFile%, CBTakeLastTrace%
+Global CBPaceAnchor%, CBPaceFrames%, CBPaceRate%
+
+Function CBPaceFrame(rate%)
+    Local now%=MilliSecs(), due%=1000*(CBPaceFrames+1)/rate
+    ; Schedule each frame from an absolute deadline. A small oversleep in
+    ; one Windows wait should not accrue on every 60 Hz simulation update.
+    If rate<>CBPaceRate Or now<CBPaceAnchor Or due>300000 Or now-CBPaceAnchor-due>75 Then
+        CBPaceAnchor=now
+        CBPaceFrames=0
+        CBPaceRate=rate
+        due=1000/rate
+    EndIf
+    CBPaceFrames=CBPaceFrames+1
+    Local wait%=CBPaceAnchor+due-now
+    If wait>0 Then Delay wait
+End Function
 
 Function CBTakeMix%(base%,value%)
     ; Avalanche adjacent tick values using the game's 32-bit integer operations.

@@ -144,23 +144,25 @@ def video_clock(reference,replay,start,elapsed,frames):
     return f"settb=1/60000,setpts='{expression}',fps=60"
 
 
-def export(args,attempt,raw,frames,proof):
-    seed,token = proof['seed'],proof['reference_token']
+def export(args,attempt,raw,frames,proof,*,audio_from_replay=False):
+    audio_attempt = attempt if audio_from_replay else args.reference
+    seed = proof['seed']
+    token = proof['run_token'] if audio_from_replay else proof['reference_token']
     finish = archived_finish(args.game,seed,token,0,early_106=proof.get('strategy')=='early_106',
                              without_008=proof.get('native_008_absent',False))
-    if finish is None or finish[0].resolve()!=args.reference:
+    if finish is None or finish[0].resolve()!=audio_attempt.resolve():
         raise ValueError('The audio take is missing its matching native A1 receipt')
     _,elapsed,_ = finish
-    start = native_start(args.reference,seed,elapsed)
+    start = native_start(audio_attempt,seed,elapsed)
     audit = json.loads(args.audio.with_suffix('.json').read_text('utf-8'))
     offset = tick_delta(start,audit['start_tick'])
     if offset<0 or duration(args.ffmpeg,args.audio)+.05<(offset+elapsed)/1000:
         raise ValueError('The original process audio does not cover the whole A1 run')
     lengths = []
-    filters = [video_clock(args.reference,attempt,start,elapsed,frames)]
+    filters = [video_clock(audio_attempt,attempt,start,elapsed,frames)]
     subtitle_source = args.translation or args.game/'Data'/'subtitles.ini'
     if args.translation or subtitle_source.is_file():
-        lengths = dialogue_intervals(args.reference/'CB-voice.tsv',token,start,elapsed,translation(subtitle_source))
+        lengths = dialogue_intervals(audio_attempt/'CB-voice.tsv',token,start,elapsed,translation(subtitle_source))
         if not any('混沌分裂者' in text for _,_,text in lengths):
             raise ValueError('Missing Chinese subtitles for the original ending dialogue')
         write_ass(args.out/'A1.ass',lengths)
@@ -178,6 +180,7 @@ def export(args,attempt,raw,frames,proof):
     quality,_ = analyze(args.ffmpeg,pending,[],0,args.out/'preview.jpg')
     pending.replace(output)
     receipt = {'reference':str(args.reference),'rendered_replay':str(attempt),'clip':str(output),
+               'audio_attempt':str(audio_attempt),
                'recorded_wall_ms':elapsed,'replay_wall_ms':proof['wall_ms'],'rendered_frames':frames,
                'verified_replay':True,'draft':args.draft,'dialogue_captions':len(lengths),'quality':quality}
     (args.out/'recording.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

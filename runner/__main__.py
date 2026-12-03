@@ -92,7 +92,11 @@ def main():
     parser.add_argument('--slow-input', action='store_true', help='等待实机采样输入，用于极低帧率诊断')
     parser.add_argument('--background', action='store_true', help='仅向游戏进程发送键鼠输入，不占用 Windows 前台')
     parser.add_argument('--resolution',type=resolution,default=(1280,720),metavar='宽x高',help='游戏窗口客户区的原生分辨率')
+    parser.add_argument('--log-jobs', type=int, metavar='N',
+                        help='并行启动 N 个独立游戏进程，只跑逻辑和日志')
     args = parser.parse_args()
+    if args.log_jobs is not None and args.log_jobs < 1:
+        parser.error('--log-jobs 需要正整数')
     if args.first_ticks is not None and (not args.compare_173 or args.first_ticks < 1):
         parser.error('--first-ticks 需要与 --compare-173 同用且必须为正数')
     if sys.version_info < (3,10):
@@ -133,7 +137,7 @@ def main():
         other=[e for e in events if e.get('kind') not in ('position','waiting')]
         print(json.dumps({'attempt':str(path),'verified_A1':False,'failure':(path/'failure.txt').read_text('utf8') if (path/'failure.txt').is_file() else None,'tape':(path/'CB-tape-status.tsv').read_text('ascii').strip() if (path/'CB-tape-status.tsv').is_file() else None,'latest_events':other[-3:],'latest_positions':positions[-3:]},ensure_ascii=False,indent=2));return 0
     from steam_game import find_game
-    from steam_run import run_steam
+    from steam_run import run_log_batch, run_steam
     game = find_game(args.game)
     print('游戏资源目录：',game,flush=True)
     if args.check: return 0
@@ -159,6 +163,9 @@ def main():
                     archive_path.replace(tool)
                 finally: archive_path.unlink(missing_ok=True)
             steam_build.build(inputs,tool,output)
+    if args.log_jobs:
+        return run_log_batch(game, work/'log-runs', output, args.log_jobs, args.early_106,
+                             args.early_106_seed, args.resolution)
     return run_steam(game,work/'run',output,args.slow_input,args.early_106,args.early_106_seed,
                      background=args.background,size=args.resolution)
 

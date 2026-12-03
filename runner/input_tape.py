@@ -19,7 +19,7 @@ def mask_line(s):
     return ''.join(mask)
 
 
-def wrap_line(text,number):
+def wrap_line(text,number,*,use_native_rng=False):
     mask=mask_line(text);insert={};replaced={}
     if mask.lstrip().lower().startswith('function '):return text,number
     for m in WORDS.finditer(mask):
@@ -30,7 +30,7 @@ def wrap_line(text,number):
             depth+=(mask[p]=='(')-(mask[p]==')');p+=1
         if depth:raise ValueError(f'Unsupported multi-line input call: {text.strip()}')
         kind='CBTapeInt' if func in INT else 'CBTapeFloat';number+=1
-        if func in ('rand','rnd'):
+        if func in ('rand','rnd') and not use_native_rng:
             name='CBGameRand' if func=='rand' else 'CBGameRnd'
             replaced[m.start()]=(m.end(),f'{name}({number},')
             continue
@@ -54,14 +54,23 @@ def apply(directory):
     for p in sorted(root.glob('*.bb')):
         if p.name.startswith('CB'):continue
         body=p.read_bytes().decode('latin1').replace('\r\n','\n');lines=[]
+        recipe = False
         for line in body.split('\n'):
+            statement = line.strip().lower()
+            if statement.startswith('function '):
+                recipe = p.name == 'Main.bb' and statement.startswith('function use914(')
+            elif statement == 'end function':
+                recipe = False
             if p.name in ('NPCs.bb','UpdateEvents.bb','MapSystem.bb','Items.bb','Main.bb','Particles.bb','StrictLoads.bb') and 'MilliSecs()' in line:
                 # Frame pacing, wall-clock FPS and process bookkeeping stay native.
                 if not any(x in line for x in ('CurTime =','LoopDelay','CheckFPS','PrevTime =','DiscordCooldown','DebugLog','temper =')):
                     line=line.replace('MilliSecs()','CBTakeNow()')
             if p.name=='NPCs.bb' and 'Left(CurrentDate(), 7)' in line:
                 line=line.replace('CurrentDate()','"01 Jan 2000"')
-            line,n=wrap_line(line,n);lines.append(line)
+            line,n=wrap_line(line,n,use_native_rng=recipe)
+            if p.name=='UpdateEvents.bb' and statement=='local picked% = rand(25)':
+                line=line.replace('CBGameRand(', 'CBPocketRand(', 1)
+            lines.append(line)
         p.write_bytes('\r\n'.join(lines).encode('latin1'))
     if n>8192:raise ValueError('The native deterministic call-site table is too small')
     rewrite(root/'Main.bb',[

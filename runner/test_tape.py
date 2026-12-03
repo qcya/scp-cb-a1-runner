@@ -25,6 +25,11 @@ class NativeInputPatching(unittest.TestCase):
         self.assertEqual(result,'If CBTapeInt(241,KeyDown(CBGameRand(242,5))) Then x=CBGameRnd(243,0.5, 1.0)')
         self.assertEqual(n,243)
 
+    def test_native_914_randomness_is_recorded_without_resampling(self):
+        result,n=wrap_line('If Rand(0, 150)=0 Then x=Rnd(0.5, 1.0)',240,use_native_rng=True)
+        self.assertEqual(result,'If CBTapeInt(241,Rand(0, 150))=0 Then x=CBTapeFloat(242,Rnd(0.5, 1.0))')
+        self.assertEqual(n,242)
+
     def test_text_and_comments_are_preserved(self):
         src='Msg="Rand(8)" ; If KeyDown(5) Then Rnd(9)'
         self.assertEqual(wrap_line(src,5),(src,5))
@@ -40,9 +45,10 @@ class NativeInputPatching(unittest.TestCase):
             root=Path(folder)
             config=root/'CB-scene.tsv'
             config.write_text(f'{token}\tseed\t173\t1\t0\n')
-            confirmed_settings(root,'seed',token)
+            confirmed_settings(root,'seed',token,perfect_rng=True)
             config.write_text(f'{token}\tseed\t173\t0\t0\n')
-            with self.assertRaises(ValueError): confirmed_settings(root,'seed',token)
+            confirmed_settings(root,'seed',token,perfect_rng=False)
+            with self.assertRaises(ValueError): confirmed_settings(root,'seed',token,perfect_rng=True)
             header='event run map winmm_ms distance height_gap action'.replace(' ','\t')+'\n'
             path=root/'CB-intro173.tsv'
             path.write_text(header+f'guard_exit\t{token}\tseed\t10\t3.0\t0.9\tclear\n')
