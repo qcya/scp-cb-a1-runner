@@ -7,6 +7,12 @@ build/
 node_modules/
 seed-tools/scpcb-mapgen-main/
 recording/capture/
+/work/
+/reviews/
+/my-takes/
+/obs-takes/
+/.env
+/.env.local
 *.exe
 *.dll
 *.mp4

@@ -1,22 +1,20 @@
-# 录制游戏窗口
+# 原生画面与游戏原声
 
-这组独立工具用 Windows Graphics Capture 录制前台游戏的客户区和系统光标，用 WASAPI 采集该游戏进程的声音。适用于 Windows 10 2004 或更新版本、64 位 Windows 和 Python 3.11+。主运行器也可以单独运行。
+先用 [运行器](../HANDOFF.md) 生成合格的 `reference-candidate.json` 与输入带。原生逐帧录制会启动独立进程重放，直接取游戏帧缓冲区。专用 OBS 便携实例只采游戏进程声，控制目录包含 `obs-state.txt`、请求文件和 `obs-takes/`。
 
-在仓库根目录打开 PowerShell，运行下方命令。首次启动会下载并校验 wcap 和 FFmpeg，随后自动启动游戏。输出目录须为空，游戏窗口需保持在前台。[wcap 作者项目](https://github.com/mmozeiko/wcap)
-
-```powershell
-py -3 recording/watch.py --launch --out ".\my-takes\reference"
-```
-
-默认自动查找 Steam。如需指定安装目录，加上 `--steam-dir "D:\SteamLibrary\steamapps\common\游戏目录"`。已有工作副本可用 `--game "工作目录\run\game"` 指定。也可以省略 `--launch`，待录制器就绪后从另一终端启动游戏。每次调用录制一个游戏进程。初次成功后运行器还会进行独立重放验证，后续再次运行同一命令时请更换输出目录。
-
-拍摄提前走 106 的两种实验路线时，可在同一个录制命令中选种子。第一条使用原地图并继续封闭 008，第二条验证生成器预测的天然缺 008 地图。它们的完整 A1 仍待游戏实测。
+使用 Visual Studio x86 开发者命令提示符构建渲染 DLL。加入 NVIDIA SDK 的 `nvEncodeAPI.h` 可启用 GPU 编码。
 
 ```powershell
-py -3 recording/watch.py --launch --early-106 --out ".\my-takes\early-original"
-py -3 recording/watch.py --launch --early-106-seed PC011100000110T --out ".\my-takes\early-no008"
+cl /nologo /LD /O2 /EHsc /std:c++17 recording\d3d9_frames.cpp d3d9.lib d3d11.lib dxgi.lib /link /OUT:CBRender.dll
+py -3 recording/render_replay.py --draft --end-on-whiteout --game <工作副本> --ffmpeg <ffmpeg.exe> --dll <CBRender.dll> --reference <原始A1尝试目录> --obs-control <SCP专用OBS控制目录> --out <新输出目录>
 ```
 
-手动分两个终端启动时，录制器和运行器须传入相同的路线参数。每个种子与玩法分别保存参考输入带。裁片时会核对该游戏进程的新局编号、种子、玩法、结局和原生音频记录。
+`--draft` 生成 1080p60 的 `A1-preview.mp4`。`--end-on-whiteout` 将视频截在原生白屏处，独立重放仍验证完整 A1 结算。成片从开局淡入开始，保留背包停表的右上角计时，并用字幕标明广播和说话者。音画校验见输出目录的 `recording.json`，一命重放校验见相应尝试目录的 `result.json`。如实测到固定的音频采集延迟，用 `--audio-advance-ms` 补偿。
 
-完整母版为 `full.mkv`。收到同一新局的原生 A1 回执、守卫退场与混沌分裂者对白记录后，程序会用游戏墙钟裁出从收容室首个可玩帧到结局的 `A1.mp4`，并验证画面运动和音轨。`recording.json` 列出输出文件与是否属于已验证的重放。失败或按 Ctrl+C 提前结束时，已采集的素材保存在母版中。若现场采集到的画面未覆盖整个区间，查看 `recording.json` 中的原因。
+用子悦汉化组的本地简体包安装中文字幕及界面，需要 Pillow。汉化资源自行取得。
+
+```powershell
+py -3 recording/localize_game.py --game <工作副本> --pack <本地简体包> --font C:\Windows\Fonts\msyh.ttc
+```
+
+`watch.py` 另提供可选的前台窗口采集流程，使用 Windows Graphics Capture 与 WASAPI。用 `py -3 recording/watch.py --help` 查看参数。
