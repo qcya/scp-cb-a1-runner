@@ -2681,8 +2681,6 @@ def run(args):
     path=game/'CB-telemetry.tsv'
     slow_input=getattr(args,'slow_input',False)
     background=getattr(args,'background_process',None)
-    prefix_tick=getattr(args,'prefix_tick',0)
-    prefix_events=getattr(args,'prefix_events',())
     frame_timeout=getattr(args,'frame_timeout',20.0) if slow_input else 0
     if slow_input and frame_timeout<=0:
         raise ValueError('Frame timeout must be positive')
@@ -2755,24 +2753,9 @@ def run(args):
             if s.god or s.noclip:
                 raise ValueError('God mode / noclip active')
             if io is None:
-                if prefix_tick:
-                    from runner_core import tape_status
-                    status=tape_status(game)
-                    if status[0:2]==['diverged',args.run_token]:
-                        raise ValueError(f'The fresh 914 prefix diverged at tick {status[2]}, query {status[3]}')
-                    if status[0:2]!=['handoff',args.run_token] or s.tick < prefix_tick:
-                        previous,last_new=s.sequence,now
-                        continue
                 if s.ending or s.kill<0 or s.contained or s.menu or not s.playable or s.inv_open:
                     raise ValueError('Start with a fresh playable run and menus closed')
-                if prefix_tick:
-                    if s.room!=args.prefix_room or s.mask!=2 or not {'key6','supergasmask'}<=s.inv.keys():
-                        raise ValueError('The fresh replay did not reproduce the handoff room, mask and Omni')
-                    if s.room=='914' and 'firstaid' not in s.inv:
-                        raise ValueError('The fresh 914 replay did not reproduce the first aid pickup')
-                    if s.room=='room2ccont' and (not s.remote or not s.events.get('gateaentrance',(0,0,0))[2]):
-                        raise ValueError('The fresh replay did not restore the remote controls for Gate A')
-                elif s.room!='start' or any(key.startswith('key') for key in s.inv):
+                if s.room!='start' or any(key.startswith('key') for key in s.inv):
                     raise ValueError('A fresh post-intro start without access cards is required')
                 try:
                     def read_frame():
@@ -2817,15 +2800,8 @@ def run(args):
                 pilot.fast = plan.get('difficulty')=='keter' and bool(background)
                 pilot.single_card_914 = bool(plan.get('single_card_914'))
                 alive_since=time.monotonic()
-                if prefix_tick:
-                    for event in prefix_events:
-                        log.write(json.dumps(dict(event,replayed_prefix=True),ensure_ascii=False)+'\n')
-                        idx+=event['kind']=='checkpoint'
-                    record('prefix_handoff',tick=s.tick,room=s.room,inventory=list(s.inv),
-                           prefix_ticks=prefix_tick,trace_ticks=int(status[3]))
-                else:
-                    record('start',seed=s.seed,player=s.pos,room=s.room,waypoints=len(graph.ways),
-                           graphics=s.graphics)
+                record('start',seed=s.seed,player=s.pos,room=s.room,waypoints=len(graph.ways),
+                       graphics=s.graphics)
             previous,last_new=s.sequence,now
             if (s.scp106 and not tesla_seen
                     and (s.scp106[2] or s.room.startswith('room2tesla') and s.scp106[0]<=-10000)):
