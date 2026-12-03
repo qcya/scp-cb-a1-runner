@@ -10,7 +10,7 @@ import ctypes as ct
 from ctypes import wintypes
 from win_input import WinInput
 from controller import Pilot, RefinementMiss
-from navigation import Door, Graph, State, rows
+from navigation import Door, Graph, State, Way, rows
 from patch_telemetry import patch
 
 
@@ -243,6 +243,69 @@ class Checks(unittest.TestCase):
         pilot.aim.assert_called_once_with(state,(37.420387,.821,126.76252))
         pilot.io.click.assert_called_once_with()
         pilot.io.click_target.assert_not_called()
+
+    def test_keter_releases_the_camera_after_closing_the_door_on_173(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.fast = True
+        pilot.remember.update(testroom_exit_watch=True, testroom_barrier=(7,0,-1))
+        door = SimpleNamespace(pos=(44,0,128),open=True,swing=180)
+        statue = (47.0,.32,128.1)
+        state = SimpleNamespace(room='room3_2',pos=(43.45,.302,128),statue=statue,
+                                doors={7:door},npcs=[(1,statue,0,0,False)])
+        self.assertEqual(pilot.testroom_statue(state),statue)
+        door.open,door.swing = False,60
+        self.assertIsNone(pilot.testroom_statue(state))
+        state.room,state.pos,state.doors = '914',(40,.302,120),{}
+        self.assertIsNone(pilot.testroom_statue(state))
+        approaching = (41,.32,120)
+        state.statue,state.npcs = approaching,[(1,approaching,0,0,True)]
+        self.assertEqual(pilot.testroom_statue(state),approaching)
+
+    def test_keter_uses_larger_mouse_steps_for_a_large_level_turn(self):
+        pilot = Pilot(Mock(frame_timeout=0), None, None, None)
+        pilot.fast = True
+        state = SimpleNamespace(eye=(0,.9,0),yaw=0,pitch=0,sens=.5,invert=False)
+        pilot.aim(state,(0,.9,-3),level=True)
+        dx,dy = pilot.io.mouse_move.call_args.args
+        self.assertGreater(abs(dx),47)
+        self.assertEqual(dy,0)
+
+    def test_keter_centers_before_entering_the_control_stair_door(self):
+        graph = SimpleNamespace(rooms={8:('room2ccont',(104,0,32))})
+        pilot = Pilot(Mock(frame_timeout=0), None, graph, None)
+        pilot.fast = True
+        pilot.walk = Mock()
+        door = SimpleNamespace(pos=(103.75,0,30.5625),room=8,card=2,open=True,swing=180)
+        state = SimpleNamespace(room='room2ccont',room_id=8,pos=(104.42,.302,30.78),
+                                doors={7:door},buttons={7:{70:(104.35,.7,30.4625),71:(103.15,.7,30.6625)}})
+        self.assertTrue(pilot.approach_control_stairs(state))
+        target = pilot.walk.call_args.args[1]
+        self.assertAlmostEqual(target[0],103.75)
+        self.assertGreater(target[2],door.pos[2])
+        state.pos = (103.75,.302,30.93)
+        self.assertTrue(pilot.approach_control_stairs(state))
+        self.assertLess(pilot.walk.call_args.args[1][2],door.pos[2])
+
+    def test_keter_clears_the_gate_a_wall_before_turning_down_the_stairs(self):
+        landing = (130.15625,498.4375,26.9375)
+        stairs = (124.625,495.4375,26.9375)
+        graph = SimpleNamespace(rooms={3:('gatea',(128,500,16))},ways={
+            1:Way(3,21,(130.375,498.305,25),[2]),
+            2:Way(3,0,landing,[1,3]),
+            3:Way(3,0,stairs,[2]),
+        })
+        pilot = Pilot(Mock(frame_timeout=0), None, graph, None)
+        pilot.fast = True
+        pilot.walk = Mock()
+        pilot.route_key = (3,124.6,495.4,26.9)
+        pilot.route.extend([2,3])
+        state = fixture(True,'key6')
+        state.room,state.pos = 'gatea',(130.16,498.427,26.53)
+        self.assertFalse(pilot.go(state,stairs,3))
+        pilot.walk.assert_called_with(state,landing)
+        state.pos = (130.16,498.427,26.82)
+        self.assertFalse(pilot.go(state,stairs,3))
+        pilot.walk.assert_called_with(state,stairs)
 
     def test_door_card_selection_finishes_before_replanning_a_stalled_waypoint(self):
         pilot=Pilot(Mock(frame_timeout=0),None,None,None)

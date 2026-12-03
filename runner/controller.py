@@ -99,7 +99,8 @@ class Pilot:
         gain=max(.08,(s.sens+.6)*.30)
         limit = (32 if tracking else 47) if self.fast else (64 if tracking else 95)
         steering = .38 if self.fast else .48
-        mx=round(clamp(-steering*dyaw/gain,-limit,limit))
+        turn_limit = 84 if self.fast and level and not tracking and abs(dyaw)>60 else limit
+        mx=round(clamp(-steering*dyaw/gain,-turn_limit,turn_limit))
         my_limit = limit if self.fast else 65
         my=round(clamp(steering*dpitch/gain,-my_limit,my_limit))*(-1 if s.invert else 1)
         if hasattr(s, 'sequence'):
@@ -128,9 +129,13 @@ class Pilot:
                   if not idle and visible and abs(q[1]-s.pos[1])<2.4 and flat(s.pos,q)<6]
         if statue is None and watch_statue:
             statue = next((q for n,q in nearby if n==1), None)
+        if self.fast and watch_statue and s.room=='room012':
+            known = getattr(s,'statue',None)
+            if known and abs(known[1]-s.pos[1])<2.4 and flat(s.pos,known)<12.5:
+                statue = known
         if self.fast and watch_statue and s.room=='room2ccont' and s.pos[1]<.65:
             known = getattr(s,'statue',None)
-            if (known and .8<known[2]-s.pos[2]<20 and abs(known[0]-s.pos[0])<1.7
+            if (known and .8<known[2]-s.pos[2]<8 and abs(known[0]-s.pos[0])<1.7
                     and abs(known[1]-s.pos[1])<.6):
                 statue = known
         if self.fast and watch_statue and self.remember.get('closet_retreat'):
@@ -140,7 +145,6 @@ class Pilot:
             else:
                 statue = next((q for kind,q,_,idle,_ in s.npcs
                                if kind==1 and not idle and abs(q[1]-s.pos[1])<2.4 and flat(q,s.pos)<5),None)
-                look_at = center[0],s.eye[1],center[2]
         if self.fast and self.remember.get('save_closet_sprint') and not self.remember.get('closet_retreat'):
             sprint = False
         if (self.keep_sprint and statue is None and s.room!='room4pit'
@@ -227,27 +231,14 @@ class Pilot:
         self.io.set_keys(keys)
 
     def testroom_statue(self, s):
-        active = next((pos for kind,pos,state,idle,visible in s.npcs
-                       if kind == 1 and not idle and (not self.fast or abs(pos[1]-s.pos[1])<2.4)), None)
+        active, visible = next(((pos,visible) for kind,pos,state,idle,visible in s.npcs
+                                if kind==1 and not idle and (not self.fast or abs(pos[1]-s.pos[1])<2.4)),
+                               (None,False))
         if s.room == 'room2testroom2' and 'key2' in s.inv and active is not None:
             self.remember['testroom_exit_watch'] = True
         if not self.remember.get('testroom_exit_watch'):
             return None
         barrier = self.remember.get('testroom_barrier')
-        if self.fast and barrier and getattr(s,'statue',None):
-            door_id,axis,sign = barrier
-            known = s.statue
-            door = s.doors.get(door_id)
-            if (door and not door.open and door.swing<=0
-                    and (s.pos[axis]-door.pos[axis])*sign>2.2
-                    and (known[axis]-door.pos[axis])*sign<-.2
-                    and not self.statue_in_sight(s)):
-                return None
-            if (0 < (s.pos[axis]-known[axis])*sign < 17 and abs(s.pos[1]-known[1])<.65
-                    and abs(s.pos[2-axis]-known[2-axis])<1.45):
-                # Keter's statue can open a normal door and cross this
-                # straight corridor before the camera can turn 180 degrees.
-                return known
         if active is None:
             # The native observer lists every NPC within 15 world units. An
             # absent statue can also have become idle in a scripted event.
@@ -256,10 +247,12 @@ class Pilot:
         if barrier:
             door_id, axis, sign = barrier
             door = s.doors.get(door_id)
-            if (door and not door.open and door.swing <= 0
+            if (door and not door.open and (door.swing < 70 if self.fast else door.swing <= 0)
                     and (s.pos[axis]-door.pos[axis])*sign > .20
                     and (active[axis]-door.pos[axis])*sign < -.20):
                 return None
+        if self.fast and s.room!='room2testroom2' and flat(s.pos,active)>(6 if visible else 4):
+            return None
         return active
 
     def watch_corridor(self, s, next_room):
@@ -717,6 +710,34 @@ class Pilot:
                 return self.cross_open_door(s)
         return False
 
+    def approach_control_stairs(self,s):
+        center = self.graph.rooms[s.room_id][1]
+        for door_id,door in s.doors.items():
+            if door.room!=s.room_id or door.card!=2 or abs(door.pos[1]-s.pos[1])>.8:
+                continue
+            readers = list(s.buttons.get(door_id,{}).values())
+            if len(readers)!=2:
+                continue
+            axis = min((0,2),key=lambda i:abs(readers[0][i]-readers[1][i]))
+            sign = math.copysign(1,center[axis]-door.pos[axis])
+            depth = sign*(s.pos[axis]-door.pos[axis])
+            lateral = abs(s.pos[2-axis]-door.pos[2-axis])
+            if not -.65<depth<1.55 or lateral>1.15:
+                continue
+            self.remember.pop('crossing_doorway',None)
+            self.detail = 'aligning with the control room stair door'
+            if not door.open:
+                self.button(s,door_id)
+            else:
+                target = list(door.pos)
+                target[1] = s.pos[1]
+                target[axis] += sign*(.45 if lateral>.13 and depth>-.12 else -.80)
+                gaze = list(door.pos)
+                gaze[axis] -= sign*2
+                self.walk(s,target,look_at=gaze)
+            return True
+        return False
+
     def leave_key2_room(self,s):
         outside_id = s.roomdoors.get(0)
         outside = s.doors.get(outside_id)
@@ -775,6 +796,8 @@ class Pilot:
         if not self.remember.get('testroom_exit_watch') or s.room == 'room2testroom2':
             return False
         statue = self.testroom_statue(s)
+        if statue is None and self.fast:
+            statue = getattr(s,'statue',None)
         if statue is None:
             return False
         # Look along the generated route for the threshold we just crossed.
@@ -1232,6 +1255,14 @@ class Pilot:
             if self.server_stair_landing(s,w):
                 return False
             threshold = .46
+            if self.fast and s.room=='room2ccont' and 1.75<w.pos[1]<2.2:
+                threshold = .18
+            if self.fast and s.room=='gatea' and not w.door:
+                neighbors = [self.graph.ways[node] for node in w.neighbors]
+                # Clear the doorway at the top of a descending flight before
+                # turning across the wall beside it.
+                if any(step.door for step in neighbors) and any(step.pos[1]<w.pos[1]-.8 for step in neighbors):
+                    threshold = .16
             if s.room=='room3servers2' and -.7>w.pos[1]>-1.65:
                 # The middle stair waypoint bends around a rail. Reach the
                 # actual tread before turning toward the next flight.
@@ -2422,6 +2453,8 @@ class Pilot:
             if next_hop and self.wait_for_gate_patrol(s,self.graph.room(next_hop)):
                 return False
         if self.continue_door_card(s):
+            return False
+        if self.fast and s.room=='room2ccont' and goal in ('remote_off','remote_on') and self.approach_control_stairs(s):
             return False
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
             return False
