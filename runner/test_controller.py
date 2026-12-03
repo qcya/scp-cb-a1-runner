@@ -258,6 +258,8 @@ class Checks(unittest.TestCase):
         state.room,state.pos,state.doors = '914',(40,.302,120),{}
         self.assertIsNone(pilot.testroom_statue(state))
         approaching = (41,.32,120)
+        state.statue,state.npcs = approaching,[(1,approaching,0,0,False)]
+        self.assertIsNone(pilot.testroom_statue(state))
         state.statue,state.npcs = approaching,[(1,approaching,0,0,True)]
         self.assertEqual(pilot.testroom_statue(state),approaching)
 
@@ -285,6 +287,10 @@ class Checks(unittest.TestCase):
         state.pos = (103.75,.302,30.93)
         self.assertTrue(pilot.approach_control_stairs(state))
         self.assertLess(pilot.walk.call_args.args[1][2],door.pos[2])
+        state.pos = (103.91,.302,30.07)
+        pilot.walk.reset_mock()
+        self.assertFalse(pilot.approach_control_stairs(state))
+        pilot.walk.assert_not_called()
 
     def test_keter_clears_the_gate_a_wall_before_turning_down_the_stairs(self):
         landing = (130.15625,498.4375,26.9375)

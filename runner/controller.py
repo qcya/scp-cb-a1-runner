@@ -129,15 +129,20 @@ class Pilot:
                   if not idle and visible and abs(q[1]-s.pos[1])<2.4 and flat(s.pos,q)<6]
         if statue is None and watch_statue:
             statue = next((q for n,q in nearby if n==1), None)
-        if self.fast and watch_statue and s.room=='room012':
+        if self.fast and watch_statue and s.room in ('room012','room1162','room2pipes2','room4pit'):
             known = getattr(s,'statue',None)
-            if known and abs(known[1]-s.pos[1])<2.4 and flat(s.pos,known)<12.5:
+            reach, height = (12.5,2.4) if s.room=='room012' else (7.5,.65)
+            if known and abs(known[1]-s.pos[1])<height and flat(s.pos,known)<reach:
                 statue = known
-        if self.fast and watch_statue and s.room=='room2ccont' and s.pos[1]<.65:
+        if self.fast and watch_statue and s.room=='room2ccont':
             known = getattr(s,'statue',None)
-            if (known and .8<known[2]-s.pos[2]<8 and abs(known[0]-s.pos[0])<1.7
-                    and abs(known[1]-s.pos[1])<.6):
-                statue = known
+            hall_limit = self.graph.rooms[s.room_id][1][2]+4.08
+            if known and abs(known[1]-s.pos[1])<.6:
+                nearby_upper = s.pos[1]>3.4 and flat(s.pos,known)<4.5
+                lower_corridor = (s.pos[1]<.65 and known[2]<hall_limit and .8<known[2]-s.pos[2]<8
+                                  and abs(known[0]-s.pos[0])<1.7)
+                if nearby_upper or lower_corridor:
+                    statue = known
         if self.fast and watch_statue and self.remember.get('closet_retreat'):
             center = self.remember['closet_retreat']
             if s.room not in ('room2closets','room3_2') or flat(s.pos,center)>9.5:
@@ -253,6 +258,8 @@ class Pilot:
                 return None
         if self.fast and s.room!='room2testroom2' and flat(s.pos,active)>(6 if visible else 4):
             return None
+        if self.fast and s.room=='914' and not visible:
+            return None
         return active
 
     def watch_corridor(self, s, next_room):
@@ -364,6 +371,20 @@ class Pilot:
         self.detail = 'blinking before entering the server stairwell'
         self.stop()
         return True
+
+    def blink_behind_sinkhole_door(self,s):
+        statue = s.statue
+        if not statue or not 0<s.blink<250 or time.monotonic()-self.last_blink<2.2:
+            return
+        for door in s.doors.values():
+            if (not door.open and door.swing<70 and flat(s.pos,door.pos)>1.15
+                    and flat(statue,door.pos)>1.4
+                    and self.graph.crosses_door(s.pos,statue,door.pos)):
+                self.io.tap('blink')
+                self.last_blink = time.monotonic()
+                if self.write:
+                    self.write('sinkhole_covered_blink',tick=s.tick,room=s.room)
+                return
 
     def walk_pocket_exit(self, s):
         if s.room != 'pocketdimension':
@@ -722,6 +743,8 @@ class Pilot:
             sign = math.copysign(1,center[axis]-door.pos[axis])
             depth = sign*(s.pos[axis]-door.pos[axis])
             lateral = abs(s.pos[2-axis]-door.pos[2-axis])
+            if depth<-.45 and lateral<.30:
+                continue
             if not -.65<depth<1.55 or lateral>1.15:
                 continue
             self.remember.pop('crossing_doorway',None)
@@ -737,6 +760,40 @@ class Pilot:
                 self.walk(s,target,look_at=gaze)
             return True
         return False
+
+    def blink_on_control_landing(self,s):
+        statue = s.statue
+        if (statue and 1.5<s.pos[1]<2.25 and 0<s.blink<360
+                and s.pos[1]-statue[1]>1.0 and flat(s.pos,statue)>8
+                and not self.remember.get('control_landing_blink')):
+            self.io.tap('blink')
+            self.remember['control_landing_blink'] = True
+            self.last_blink = time.monotonic()
+            if self.write:
+                self.write('control_landing_blink',tick=s.tick,room=s.room)
+
+    def blink_before_control_hall(self,s):
+        if self.remember.get('control_hall_blink') or not 0<s.blink<290:
+            return
+        if self.statue_in_sight(s) or (s.statue and math.dist(s.pos,s.statue)<8):
+            return
+        self.io.tap('blink')
+        self.last_blink = time.monotonic()
+        self.remember['control_hall_blink'] = True
+        if self.write:
+            self.write('control_hall_blink',tick=s.tick,room=s.room)
+
+    def blink_before_control_descent(self,s):
+        statue = s.statue
+        if (self.remember.get('control_descent_blink') or not 0<s.blink<290
+                or not statue or s.pos[1]-statue[1]<2.5 or flat(s.pos,statue)<6.5
+                or self.statue_in_sight(s)):
+            return
+        self.io.tap('blink')
+        self.last_blink = time.monotonic()
+        self.remember['control_descent_blink'] = True
+        if self.write:
+            self.write('control_descent_blink',tick=s.tick,room=s.room)
 
     def leave_key2_room(self,s):
         outside_id = s.roomdoors.get(0)
@@ -1564,7 +1621,10 @@ class Pilot:
             ready = False
         self.detail = 'checking the 914 output from the doorway' if ready else 'staging at the 914 output before the machine opens'
         gaze = item if ready else output
-        if flat(s.pos,stand)>(.07 if ready else .16):
+        approaching = flat(s.pos,stand)>(.07 if ready else .16)
+        if not approaching and self.fast and item is None and 0<s.events.get('914',(0,))[0]<800:
+            gaze = s.targets['dial'][0]
+        if approaching:
             self.walk(s,stand,False,look_at=gaze)
         else:
             self.stop()
@@ -2433,6 +2493,8 @@ class Pilot:
             result = self.early_106(s,stage)
             if result is not None:
                 return result
+            if self.fast and s.room in ('room1123','room2scps2'):
+                self.blink_behind_sinkhole_door(s)
         if self.fast and goal!='early_106' and s.room=='pocketdimension':
             raise PocketRouteMiss('SCP-106 caught the runner after the planned pocket exit')
         if self.walk_pocket_exit(s):
@@ -2449,13 +2511,18 @@ class Pilot:
                 and self.use_first_aid(s,after_pocket=s.room=='tunnel' and 'key5' in s.inv)):
             return False
         if self.fast and goal=='gate_a' and s.room=='room2ccont':
+            self.blink_before_control_descent(s)
             next_hop=next((hop for hop in stage['path'] if hop['room']=='room3servers2'),None)
             if next_hop and self.wait_for_gate_patrol(s,self.graph.room(next_hop)):
                 return False
         if self.continue_door_card(s):
             return False
-        if self.fast and s.room=='room2ccont' and goal in ('remote_off','remote_on') and self.approach_control_stairs(s):
-            return False
+        if self.fast and goal=='remote_on' and s.room=='room2cafeteria':
+            self.blink_before_control_hall(s)
+        if self.fast and s.room=='room2ccont' and goal in ('remote_off','remote_on'):
+            if self.approach_control_stairs(s):
+                return False
+            self.blink_on_control_landing(s)
         if self.cross_open_door(s) or self.close_testroom_exit(s,stage):
             return False
         if not self.fast and goal in ('pickup_key4','remote_off') and self.repel_106_after_pocket(s,stage):
